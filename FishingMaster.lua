@@ -225,7 +225,7 @@ rawset(rv, "sbFull", function(sc, cf, nw, kind)
 		local c = md("Data", "Config", "SuperBossConfig")
 		local ws = c.WindowSeconds or cf.WindowSeconds
 		local lim = kind == "Join" and (cf.joinsPerWindow or cf.stealsPerWindow) or cf.craftsPerWindow
-		if not ws or not lim then return false end
+		if not lim then return false end
 		return md("Shared", "Lib", "raidWindow").Used(sc[kind .. "WindowStart"] or 0, sc[kind .. "Count"] or 0, nw, ws) >= lim
 	end)
 	return ok and r == true
@@ -3807,7 +3807,7 @@ local function fs()
 		local d, ct, rc2 = pd(), md("Data", "Catalog"), md("Data", "Config", "RaidConfig")
 		local ex, ks, mi, n, fs2 = rc2.Exchange, {}, nil, 0, (pd().Inventory or {}).Fishes or {}
 		local r, wu, nw = d.Raid or {}, md("Shared", "Lib", "raidWindow").Used, workspace:GetServerTimeNow()
-		local nd = ul(rc2.RequiredIsland) and wu(r.ExchangeWindowStart or 0, r.ExchangeCount or 0, nw, rc2.WindowSeconds) < rc2.ExchangesPerWindow and md("Shared", "getItemCount")(d, rc2.TicketId) < rc2.RunsPerWindow - wu(r.RunWindowStart or 0, r.RunCount or 0, nw, rc2.WindowSeconds)
+		local nd = ul(rc2.RequiredIsland) and wu(r.ExchangeWindowStart or 0, r.ExchangeCount or 0, nw, rc2.WindowSeconds) < rc2.ExchangesPerWindow and md("Shared", "getItemCount")(d, rc2.TicketId) < (rc2.RewardsPerWindow or rc2.RunsPerWindow or 3) - wu(r.RewardWindowStart or 0, r.RewardCount or 0, nw, rc2.WindowSeconds)
 		for _, il in ex.Islands do
 			local sp, cs = {}, {}
 			for _, x in (ct.Island.GetById(il) or {}).fishes or {} do sp[x.fishId] = true end
@@ -3919,7 +3919,7 @@ local function fs()
 				return true
 			end
 			local ci, dr = md("Shared", "getItemCount"), d.Raid or {}
-			if os.clock() < (f.ry or 0) or ci(d, cf.TicketId) < 1 or not ul(cf.RequiredIsland) or md("Shared", "Lib", "raidWindow").Used(dr.RunWindowStart or 0, dr.RunCount or 0, workspace:GetServerTimeNow(), cf.WindowSeconds) >= cf.RunsPerWindow then return nil end
+			if os.clock() < (f.ry or 0) or ci(d, cf.TicketId) < 1 or not ul(cf.RequiredIsland) or md("Shared", "Lib", "raidWindow").Used(dr.RewardWindowStart or 0, dr.RewardCount or 0, workspace:GetServerTimeNow(), cf.WindowSeconds) >= (cf.RewardsPerWindow or cf.RunsPerWindow or 3) then return nil end
 			lg(`Join Trip | Tickets {ci(d, cf.TicketId)} | Team {L.Flags.rt or "Solo"} | From {ic() ~= "" and ic() or "Sea"}`)
 			local ok, e = ti(f, cf.RequiredIsland, f.bk())
 			if not ok then
