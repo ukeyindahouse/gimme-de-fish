@@ -130,36 +130,59 @@ local function fp(s)
 	rv.FishingController.FishFirstPull:Fire()
 end
 
-rawset(rv, "enRatio", function()
-	local ok, r = pcall(function()
+rawset(rv, "enRead", function()
+	local now = os.clock()
+	if rv.__enT and now - rv.__enT < 0.08 then return rv.__enC, rv.__enM end
+	local ok, c, m = pcall(function()
 		local t = lp.PlayerGui.HUD.Energy.Count.Text
 		local c, m = t:match("([%d,%.]+)%s*/%s*([%d,%.]+)")
-		c, m = tonumber((c:gsub(",", ""))), tonumber((m:gsub(",", "")))
-		return m > 0 and c / m or 1
+		return tonumber((c:gsub(",", ""))), tonumber((m:gsub(",", "")))
 	end)
-	return ok and r or 1
+	if not ok then c, m = nil, nil end
+	rv.__enT, rv.__enC, rv.__enM = now, c, m
+	return c, m
 end)
 
 local function rl(f, s, ks)
 	local fc, mv, sq, nc = rv.FishingController, rv.RodController.Moveset, 0, 0
-	local enLow, enT = false, 0
+	local ec, pend = f.ec or {}, nil -- ec: Energy mỗi skill tự học từ mức giảm thật
+	f.ec = ec
+	local kt = f.skt or {nf = 0, nb = 0, ne = 0, at = os.clock() + 20}
+	f.skt = kt
 	while f.st == "Running" and not s.cr and not s.rr do
 		local t = os.clock()
 		if s.q and t >= s.q[2] then local qd = qk[s.q[1]] or (type(s.q[1]) == "string" and #s.q[1] == 1 and s.q[1]:upper()) or nil; if qd then fc.FishQTEResponse:Fire(qd) end; s.q = nil end
-		if t >= enT then
-			enT = t + 0.5
-			local er = rv.enRatio()
-			if er < 0.05 then enLow = true elseif er >= 0.1 then enLow = false end
+		if pend and t >= pend.t then
+			local e1 = rv.enRead()
+			if pend.e0 and e1 and pend.e0 > e1 then ec[pend.id] = math.max(ec[pend.id] or 0, pend.e0 - e1) end
+			pend = nil
 		end
-		if not enLow and not (lp:GetAttribute("IsUsingSkill") or lp:GetAttribute("UnitSkillActive") or lp:GetAttribute("PlayerSkillReserved")) then
+		if not (lp:GetAttribute("IsUsingSkill") or lp:GetAttribute("UnitSkillActive") or lp:GetAttribute("PlayerSkillReserved")) then
+			local cur = rv.enRead()
 			for _, x in ks do
 				local c = s.cd[x[1]]
 				if not c or c[1] == "Ready" or (c[1] == "Cooldown" or c[1] == "Pending") and t >= c[2] then
-					mv:Fire(x[1], x[2])
-					s.cd[x[1]], s.q = {"Pending", t + 1}, nil
-					break
+					if ec[x[1]] and cur and cur < ec[x[1]] then
+						kt.ne += 1
+					else
+						mv:Fire(x[1], x[2])
+						s.cd[x[1]], s.q = {"Pending", t + 0.4}, nil
+						pend = {id = x[1], e0 = cur, t = t + 0.3}
+						kt.nf += 1
+						break
+					end
 				end
 			end
+		else
+			kt.nb += 1
+		end
+		if t >= kt.at then
+			if kt.nf + kt.nb + kt.ne > 0 then
+				local ce = {}
+				for k, v in ec do ce[#ce + 1] = `{k}={math.floor(v)}` end
+				zx(`[Skill] Last 20s | Fires {kt.nf} | Locked Frames {kt.nb} | Skipped No Energy {kt.ne} | Energy {rv.enRead() or "?"} | Cost {table.concat(ce, ",")}`)
+			end
+			kt.nf, kt.nb, kt.ne, kt.at = 0, 0, 0, t + 20
 		end
 		if t >= nc and t >= s.sw and t >= s.bs then
 			sq = sq % 65535 + 1
