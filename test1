@@ -1,0 +1,57 @@
+ local out = {}
+local function log(...) local t={} for _,v in {...} do t[#t+1]=tostring(v) end out[#out+1]=table.concat(t," ") end
+local lp = game:GetService("Players").LocalPlayer
+local RS = game:GetService("ReplicatedStorage")
+
+pcall(function()
+	local s = readfile("Avenoric/Configs/FishingMaster/"..lp.Name.."_Log.txt")
+	log("== LOG (lọc Sell/Warp/Move/Hidden/Boss) ==")
+	local n = 0
+	local lines = s:split("\n")
+	for i = #lines, 1, -1 do
+		local l = lines[i]
+		if l:find("%[Sell%]") or l:find("%[Warp%]") or l:find("%[Move") or l:find("%[Hidden%]") or l:find("%[Boss%] Cast") or l:find("%[Boss%] Sell") then
+			table.insert(out, 2, l)
+			n += 1
+			if n >= 60 then break end
+		end
+	end
+end)
+
+log("== SellController ==")
+pcall(function()
+	for k, v in pairs(require(RS.Controllers.SellController)) do
+		if type(v) == "function" or type(v) == "number" or type(v) == "string" or type(v) == "boolean" then log(k, type(v) == "function" and "()" or "= "..tostring(v)) end
+	end
+end)
+
+log("== Energy: thuộc tính Character/Humanoid ==")
+pcall(function()
+	local c = lp.Character
+	for k, v in pairs(c:GetAttributes()) do log("char", k, "=", v) end
+	local h = c:FindFirstChildOfClass("Humanoid")
+	if h then for k, v in pairs(h:GetAttributes()) do log("hum", k, "=", v) end end
+end)
+
+log("== Energy: nhãn chữ trên màn hình ==")
+pcall(function()
+	for _, d in lp.PlayerGui:GetDescendants() do
+		if d:IsA("TextLabel") and d.Text:match("^[%d,%.]+%s*/%s*[%d,%.]+$") then
+			log((d:GetFullName():gsub("^.-PlayerGui%.", "")), "|", d.Text)
+		end
+	end
+end)
+
+local text = table.concat(out, "\n")
+pcall(function() setclipboard(text) end)
+local gui = Instance.new("ScreenGui") gui.ResetOnSpawn=false
+gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+local box = Instance.new("TextBox")
+box.Size, box.Position = UDim2.fromScale(0.92,0.7), UDim2.fromScale(0.04,0.1)
+box.MultiLine, box.TextWrapped, box.ClearTextOnFocus = true,true,false
+box.TextXAlignment, box.TextYAlignment = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
+box.TextSize, box.Font = 12, Enum.Font.Code
+box.TextColor3, box.BackgroundColor3 = Color3.new(1,1,1), Color3.fromRGB(20,20,20)
+box.Text = text box.Parent = gui
+local x = Instance.new("TextButton") x.Size,x.Position,x.Text = UDim2.fromOffset(60,36),UDim2.fromScale(0.04,0.03),"Đóng"
+x.Parent = gui x.MouseButton1Click:Connect(function() gui:Destroy() end)
