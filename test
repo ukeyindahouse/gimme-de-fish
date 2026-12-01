@@ -1,0 +1,65 @@
+local out = {}
+local function log(...) local t={} for _,v in {...} do t[#t+1]=tostring(v) end out[#out+1]=table.concat(t," ") end
+local RS = game:GetService("ReplicatedStorage")
+
+local function dumpv(v, ind, depth)
+	local ks = {}
+	for k in pairs(v) do ks[#ks+1] = k end
+	table.sort(ks, function(a, b) return tostring(a) < tostring(b) end)
+	for _, k in ks do
+		local x, t = v[k], type(v[k])
+		if t == "number" or t == "string" or t == "boolean" then
+			log(ind..tostring(k).." = "..tostring(x))
+		elseif t == "function" then
+			local c = ""
+			if debug and debug.getconstants then
+				local ok, cs = pcall(debug.getconstants, x)
+				if ok and type(cs) == "table" then
+					local p = {}
+					for _, y in cs do if type(y) == "number" or type(y) == "string" then p[#p+1] = tostring(y) end end
+					c = " [const: "..table.concat(p, ","):sub(1, 300).."]"
+				end
+			end
+			log(ind..tostring(k).."()"..c)
+		elseif t == "table" and depth > 0 then
+			log(ind..tostring(k)..":")
+			dumpv(x, ind.."  ", depth - 1)
+		else
+			log(ind..tostring(k)..": "..t)
+		end
+	end
+end
+
+log("== PlayerData: khoá liên quan boss/steal/raid ==")
+pcall(function()
+	local d = require(RS.Controllers.PlayerDataV2Controller):Fetch()
+	for k, v in pairs(d) do
+		local n = tostring(k):lower()
+		if n:find("boss") or n:find("steal") or n:find("raid") then
+			log("["..tostring(k).."]")
+			if type(v) == "table" then dumpv(v, "  ", 3) else log("  =", tostring(v)) end
+		end
+	end
+end)
+
+log("== raidWindow ==")
+pcall(function() dumpv(require(RS.Shared.Lib.raidWindow), "", 1) end)
+
+log("== SuperBossPackets ==")
+pcall(function()
+	for k, v in pairs(require(RS.Data.Packets.SuperBossPackets)) do log(tostring(k), typeof(v)) end
+end)
+
+local text = table.concat(out, "\n")
+pcall(function() setclipboard(text) end)
+local gui = Instance.new("ScreenGui") gui.ResetOnSpawn=false
+gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+local box = Instance.new("TextBox")
+box.Size, box.Position = UDim2.fromScale(0.92,0.7), UDim2.fromScale(0.04,0.1)
+box.MultiLine, box.TextWrapped, box.ClearTextOnFocus = true,true,false
+box.TextXAlignment, box.TextYAlignment = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
+box.TextSize, box.Font = 12, Enum.Font.Code
+box.TextColor3, box.BackgroundColor3 = Color3.new(1,1,1), Color3.fromRGB(20,20,20)
+box.Text = text box.Parent = gui
+local x = Instance.new("TextButton") x.Size,x.Position,x.Text = UDim2.fromOffset(60,36),UDim2.fromScale(0.04,0.03),"Đóng"
+x.Parent = gui x.MouseButton1Click:Connect(function() gui:Destroy() end)
