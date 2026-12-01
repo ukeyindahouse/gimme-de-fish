@@ -1,43 +1,50 @@
 local out = {}
 local function log(...) local t={} for _,v in {...} do t[#t+1]=tostring(v) end out[#out+1]=table.concat(t," ") end
-local lp = game:GetService("Players").LocalPlayer
 local RS = game:GetService("ReplicatedStorage")
 
+local function consts(fn)
+	if not (debug and debug.getconstants) then return "(không có getconstants)" end
+	local ok, cs = pcall(debug.getconstants, fn)
+	if not ok or type(cs) ~= "table" then return "(lỗi)" end
+	local p = {}
+	for _, y in cs do if type(y) == "number" or type(y) == "string" then p[#p+1] = tostring(y) end end
+	return table.concat(p, ","):sub(1, 500)
+end
+
 pcall(function()
-	local s = readfile("Avenoric/Configs/FishingMaster/"..lp.Name.."_Log.txt")
-	log("== LOG (lọc Sell/Warp/Move/Hidden/Boss) ==")
-	local n = 0
-	local lines = s:split("\n")
-	for i = #lines, 1, -1 do
-		local l = lines[i]
-		if l:find("%[Sell%]") or l:find("%[Warp%]") or l:find("%[Move") or l:find("%[Hidden%]") or l:find("%[Boss%] Cast") or l:find("%[Boss%] Sell") then
-			table.insert(out, 2, l)
-			n += 1
-			if n >= 60 then break end
+	local sp = require(RS.Shared.Lib.SpawnPointDialogue)
+	local act = sp.CreateAction(true, {}, {})
+	log("== action ==", typeof(act))
+	for k, v in pairs(act) do log("key", k, typeof(v)) end
+	local on = act.on_select
+	log("== on_select constants ==", consts(on))
+	if debug and debug.getupvalues then
+		for i, u in pairs(debug.getupvalues(on)) do
+			if type(u) == "function" then
+				log("upvalue", i, "function", consts(u))
+			elseif type(u) == "table" then
+				local ks = {}
+				for k, v in pairs(u) do ks[#ks+1] = tostring(k)..":"..typeof(v) end
+				table.sort(ks)
+				log("upvalue", i, "table", table.concat(ks, ","):sub(1, 300))
+			else
+				log("upvalue", i, typeof(u), tostring(u))
+			end
 		end
 	end
 end)
 
-log("== SellController ==")
+log("== Data.Packets ==")
 pcall(function()
-	for k, v in pairs(require(RS.Controllers.SellController)) do
-		if type(v) == "function" or type(v) == "number" or type(v) == "string" or type(v) == "boolean" then log(k, type(v) == "function" and "()" or "= "..tostring(v)) end
-	end
-end)
-
-log("== Energy: thuộc tính Character/Humanoid ==")
-pcall(function()
-	local c = lp.Character
-	for k, v in pairs(c:GetAttributes()) do log("char", k, "=", v) end
-	local h = c:FindFirstChildOfClass("Humanoid")
-	if h then for k, v in pairs(h:GetAttributes()) do log("hum", k, "=", v) end end
-end)
-
-log("== Energy: nhãn chữ trên màn hình ==")
-pcall(function()
-	for _, d in lp.PlayerGui:GetDescendants() do
-		if d:IsA("TextLabel") and d.Text:match("^[%d,%.]+%s*/%s*[%d,%.]+$") then
-			log((d:GetFullName():gsub("^.-PlayerGui%.", "")), "|", d.Text)
+	for _, m in RS.Data.Packets:GetChildren() do
+		if m.Name:lower():find("spawn") or m.Name:lower():find("island") or m.Name:lower():find("dialog") or m.Name:lower():find("npc") then
+			log(m.Name)
+			pcall(function()
+				local ks = {}
+				for k, v in pairs(require(m)) do ks[#ks+1] = tostring(k)..":"..typeof(v) end
+				table.sort(ks)
+				log("  "..table.concat(ks, ", "))
+			end)
 		end
 	end
 end)
