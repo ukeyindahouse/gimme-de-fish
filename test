@@ -1,50 +1,42 @@
 local out = {}
 local function log(...) local t={} for _,v in {...} do t[#t+1]=tostring(v) end out[#out+1]=table.concat(t," ") end
+local lp = game:GetService("Players").LocalPlayer
 local RS = game:GetService("ReplicatedStorage")
+local function hit(n) n = n:lower() return n:find("teleport") or n:find("warp") or n:find("travel") or n:find("map") or n:find("compass") or n:find("pass") or n:find("entitle") or n:find("premium") or n:find("vip") or n:find("spawn") end
 
-local function consts(fn)
-	if not (debug and debug.getconstants) then return "(không có getconstants)" end
-	local ok, cs = pcall(debug.getconstants, fn)
-	if not ok or type(cs) ~= "table" then return "(lỗi)" end
-	local p = {}
-	for _, y in cs do if type(y) == "number" or type(y) == "string" then p[#p+1] = tostring(y) end end
-	return table.concat(p, ","):sub(1, 500)
-end
+log("== Data.Packets (tất cả) ==")
+pcall(function() local t = {} for _, m in RS.Data.Packets:GetChildren() do t[#t+1] = m.Name end table.sort(t) log(table.concat(t, ", ")) end)
 
+log("== Controllers liên quan ==")
+pcall(function() local t = {} for _, m in RS.Controllers:GetChildren() do if hit(m.Name) then t[#t+1] = m.Name end end table.sort(t) log(table.concat(t, ", ")) end)
+
+log("== EntitlementConfig ==")
 pcall(function()
-	local sp = require(RS.Shared.Lib.SpawnPointDialogue)
-	local act = sp.CreateAction(true, {}, {})
-	log("== action ==", typeof(act))
-	for k, v in pairs(act) do log("key", k, typeof(v)) end
-	local on = act.on_select
-	log("== on_select constants ==", consts(on))
-	if debug and debug.getupvalues then
-		for i, u in pairs(debug.getupvalues(on)) do
-			if type(u) == "function" then
-				log("upvalue", i, "function", consts(u))
-			elseif type(u) == "table" then
-				local ks = {}
-				for k, v in pairs(u) do ks[#ks+1] = tostring(k)..":"..typeof(v) end
-				table.sort(ks)
-				log("upvalue", i, "table", table.concat(ks, ","):sub(1, 300))
-			else
-				log("upvalue", i, typeof(u), tostring(u))
-			end
+	local c = require(RS.Data.Config.EntitlementConfig)
+	local function d(v, ind, depth)
+		for k, x in pairs(v) do
+			if type(x) == "table" and depth > 0 then log(ind..tostring(k)..":") d(x, ind.."  ", depth - 1)
+			elseif type(x) ~= "function" and type(x) ~= "table" then log(ind..tostring(k).." = "..tostring(x)) end
 		end
+	end
+	d(c, "", 2)
+end)
+
+log("== PlayerData: khoá nghi là gamepass/entitlement ==")
+pcall(function()
+	local d = require(RS.Controllers.PlayerDataV2Controller):Fetch()
+	for k, v in pairs(d) do
+		if hit(tostring(k)) then log(tostring(k), type(v) == "table" and "table" or tostring(v)) end
 	end
 end)
 
-log("== Data.Packets ==")
+log("== Nút trên màn hình liên quan ==")
 pcall(function()
-	for _, m in RS.Data.Packets:GetChildren() do
-		if m.Name:lower():find("spawn") or m.Name:lower():find("island") or m.Name:lower():find("dialog") or m.Name:lower():find("npc") then
-			log(m.Name)
-			pcall(function()
-				local ks = {}
-				for k, v in pairs(require(m)) do ks[#ks+1] = tostring(k)..":"..typeof(v) end
-				table.sort(ks)
-				log("  "..table.concat(ks, ", "))
-			end)
+	local seen = {}
+	for _, o in lp.PlayerGui:GetDescendants() do
+		if (o:IsA("GuiButton")) and hit(o.Name) and not seen[o.Name] then
+			seen[o.Name] = true
+			log((o:GetFullName():gsub("^.-PlayerGui%.", "")))
 		end
 	end
 end)
