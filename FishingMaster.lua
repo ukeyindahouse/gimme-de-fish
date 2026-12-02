@@ -1,6 +1,6 @@
 -- Userkey The Scripter | Fishing Master
--- Version: v1.0.0 (2026-12-02)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.0.0"
+-- Version: v1.2.1 (2026-12-02)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.2.1"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -134,59 +134,31 @@ local function fp(s)
 	rv.FishingController.FishFirstPull:Fire()
 end
 
-rawset(rv, "enRead", function()
-	local now = os.clock()
-	if rv.__enT and now - rv.__enT < 0.08 then return rv.__enC, rv.__enM end
-	local ok, c, m = pcall(function()
-		local t = lp.PlayerGui.HUD.Energy.Count.Text
-		local c, m = t:match("([%d,%.]+)%s*/%s*([%d,%.]+)")
-		return tonumber((c:gsub(",", ""))), tonumber((m:gsub(",", "")))
-	end)
-	if not ok then c, m = nil, nil end
-	rv.__enT, rv.__enC, rv.__enM = now, c, m
-	return c, m
-end)
-
 local function rl(f, s, ks)
 	local fc, mv, sq, nc = rv.FishingController, rv.RodController.Moveset, 0, 0
-	local ec, pend = f.ec or {}, nil -- ec: Energy mỗi skill tự học từ mức giảm thật
-	f.ec = ec
-	local kt = f.skt or {nf = 0, nb = 0, ne = 0, at = os.clock() + 20}
+	local kt = f.skt or {nf = 0, nb = 0, at = os.clock() + 20}
 	f.skt = kt
 	while f.st == "Running" and not s.cr and not s.rr do
 		local t = os.clock()
 		if s.q and t >= s.q[2] then local qd = qk[s.q[1]] or (type(s.q[1]) == "string" and #s.q[1] == 1 and s.q[1]:upper()) or nil; if qd then fc.FishQTEResponse:Fire(qd) end; s.q = nil end
-		if pend and t >= pend.t then
-			local e1 = rv.enRead()
-			if pend.e0 and e1 and pend.e0 > e1 then ec[pend.id] = math.max(ec[pend.id] or 0, pend.e0 - e1) end
-			pend = nil
-		end
 		if not (lp:GetAttribute("IsUsingSkill") or lp:GetAttribute("UnitSkillActive") or lp:GetAttribute("PlayerSkillReserved")) then
-			local cur = rv.enRead()
-			for _, x in ks do
+			for _, x in ks do -- thứ tự ô skill Z, X, C, V; hết Energy vẫn bấm
 				local c = s.cd[x[1]]
 				if not c or c[1] == "Ready" or (c[1] == "Cooldown" or c[1] == "Pending") and t >= c[2] then
-					if ec[x[1]] and cur and cur < ec[x[1]] then
-						kt.ne += 1
-					else
-						mv:Fire(x[1], x[2])
-						s.cd[x[1]], s.q = {"Pending", t + 0.4}, nil
-						pend = {id = x[1], e0 = cur, t = t + 0.3}
-						kt.nf += 1
-						break
-					end
+					mv:Fire(x[1], x[2])
+					s.cd[x[1]], s.q = {"Pending", t + 0.4}, nil
+					kt.nf += 1
+					break
 				end
 			end
 		else
 			kt.nb += 1
 		end
 		if t >= kt.at then
-			if kt.nf + kt.nb + kt.ne > 0 then
-				local ce = {}
-				for k, v in ec do ce[#ce + 1] = `{k}={math.floor(v)}` end
-				zx(`[Skill] Last 20s | Fires {kt.nf} | Locked Frames {kt.nb} | Skipped No Energy {kt.ne} | Energy {rv.enRead() or "?"} | Cost {table.concat(ce, ",")}`)
+			if kt.nf + kt.nb > 0 then
+				zx(`[Skill] Last 20s | Fires {kt.nf} | Locked Frames {kt.nb}`)
 			end
-			kt.nf, kt.nb, kt.ne, kt.at = 0, 0, 0, t + 20
+			kt.nf, kt.nb, kt.at = 0, 0, t + 20
 		end
 		if t >= nc and t >= s.sw and t >= s.bs then
 			sq = sq % 65535 + 1
@@ -940,13 +912,68 @@ local function zf()
 		writefile(zj, hs:JSONEncode(o))
 	end)
 end
+-- Tự cập nhật toạ độ NPC: quét NPC thật đang có trong map, lưu cache (theo phiên bản game) để dùng khi NPC chưa được tải
+do
+	local CS, HS = game:GetService("CollectionService"), game:GetService("HttpService")
+	local path = "Avenoric/Configs/FishingMaster/NpcCache.json"
+	local db, dirty, lastSave = {}, false, 0
+	pcall(function()
+		if isfile and isfile(path) then
+			local t = HS:JSONDecode(readfile(path))
+			if type(t) == "table" and t.ver == game.PlaceVersion and type(t.npc) == "table" then db = t.npc end
+		end
+	end)
+	local function put(il, id, p)
+		db[il] = db[il] or {}
+		local o = db[il][id]
+		if not o or math.abs(o[1] - p.X) + math.abs(o[3] - p.Z) > 1 then
+			db[il][id] = {math.floor(p.X * 10) / 10, math.floor(p.Y * 10) / 10, math.floor(p.Z * 10) / 10}
+			dirty = true
+			zx(`[NPC] Updated {il} {id} {math.floor(p.X)}, {math.floor(p.Y)}, {math.floor(p.Z)}`)
+		end
+	end
+	rawset(rv, "npcScan", function()
+		for _, x in CS:GetTagged("Interactive") do
+			local id, il = x:GetAttribute("InteractiveId"), x:GetAttribute("IslandId")
+			if type(id) == "string" and type(il) == "string" then
+				local p = x:IsA("Model") and x:GetPivot().Position or x:IsA("BasePart") and x.Position
+				if p then put(il, id, p) end
+			end
+		end
+		-- điểm spawn Rainbow Boss (dùng để gợi ý tải map)
+		local w = workspace:FindFirstChild("World")
+		local isl = w and w:FindFirstChild("Islands")
+		local sb = isl and isl:FindFirstChild("island_lotus") and isl.island_lotus:FindFirstChild("SuperBoss")
+		for _, y in sb and sb:GetChildren() or {} do
+			if y:IsA("BasePart") then put("island_lotus", "__superboss", y.Position) break end
+		end
+		if dirty and writefile and os.clock() - lastSave > 10 then
+			dirty, lastSave = false, os.clock()
+			pcall(writefile, path, HS:JSONEncode({ver = game.PlaceVersion, npc = db}))
+		end
+	end)
+	rawset(rv, "npcPos", function(il, id)
+		local e = db[il] and db[il][id]
+		return e and Vector3.new(e[1], e[2], e[3]) or nil
+	end)
+	local genv = getgenv and getgenv() or _G
+	local tok = {}
+	genv.__FmNpcTok = tok
+	task.spawn(function()
+		while genv.__FmNpcTok == tok do
+			pcall(rv.npcScan)
+			task.wait(3)
+		end
+	end)
+end
+
 local wz = {island_starter = Vector3.new(-37.4, 11.1, 305.9), island_jungle = Vector3.new(-1161.1, 10.8, -61.9), island_desert = Vector3.new(-44.1, 10.1, -935.4), island_snow = Vector3.new(1171.7, 9.4, -266.5), island_volcano = Vector3.new(1772.5, 9.2, 1069.3), island_fossil = Vector3.new(-543.2, 10.6, 2172.3), island_lotus = Vector3.new(1180.8, 11.9, 2392.7)}
 
 local function wm(id)
 	for _, x in game:GetService("CollectionService"):GetTagged("Interactive") do
-		if x:GetAttribute("InteractiveId") == "npc_car_merchant" and x:GetAttribute("IslandId") == id then return x:IsA("Model") and x:GetPivot().Position or x:IsA("BasePart") and x.Position or wz[id] end
+		if x:GetAttribute("InteractiveId") == "npc_car_merchant" and x:GetAttribute("IslandId") == id then return x:IsA("Model") and x:GetPivot().Position or x:IsA("BasePart") and x.Position or rv.npcPos(id, "npc_car_merchant") or wz[id] end
 	end
-	return wz[id]
+	return rv.npcPos(id, "npc_car_merchant") or wz[id]
 end
 
 local wv
@@ -1214,6 +1241,8 @@ do
 	local xp = {island_starter = {npc_car_merchant = Vector3.new(-37.4, 11.1, 305.9), npc_daily_quest = Vector3.new(-4, 11.1, 305.3), npc_fish_seller = Vector3.new(-31.8, 19.6, 407), npc_gacha_aura = Vector3.new(-55.7, 55.3, 538.6), npc_gacha_book = Vector3.new(-32.8, 19.7, 432.3), npc_gacha_unit = Vector3.new(-177.2, 27, 420.5), npc_premium_skill = Vector3.new(-169.8, 22.2, 489), npc_rod_shop = Vector3.new(-29.7, 12, 354.2)}, island_desert = {npc_car_merchant = Vector3.new(-44.1, 10.1, -935.4), npc_daily_quest = Vector3.new(4.7, 10.4, -1078.1), npc_fish_seller = Vector3.new(35.5, 10.6, -1151.2), npc_rod_shop = Vector3.new(64.9, 10.4, -1130.4), npc_sage_yijiu = Vector3.new(3.6, 75.6, -1264.2), npc_unlock_island_3 = Vector3.new(-56.8, 10, -1021.6), npc_white_tiger = Vector3.new(87.1, 43.4, -1355.9)}, island_lotus = {npc_car_merchant = Vector3.new(1180.8, 11.9, 2392.7), npc_chu_xin_rod = Vector3.new(1096.9, 22.1, 2522.5), npc_daily_quest = Vector3.new(1170.5, 12, 2449), npc_fish_seller = Vector3.new(1142.1, 34, 2621.6), npc_gacha_aura = Vector3.new(1147.5, 34, 2658.5), npc_gacha_book = Vector3.new(1211.8, 24.5, 2486.5), npc_gacha_unit = Vector3.new(1291.4, 24.3, 2616.4), npc_lotus_rod_forge = Vector3.new(1109.1, 35.3, 2653.9), npc_premium_skill = Vector3.new(1158.8, 34, 2594), npc_rainbow_bait_crafter = Vector3.new(1010.8, 28.8, 2691.3), npc_super_boss_summoner = Vector3.new(982.4, 24.3, 2634.7), npc_unlock_island_7 = Vector3.new(1125.1, 12, 2416.7)}, island_jungle = {npc_car_merchant = Vector3.new(-1161.1, 10.8, -61.9), npc_daily_quest = Vector3.new(-1302.9, 11.1, -63.2), npc_fish_seller = Vector3.new(-1278.6, 10.9, -182.5), npc_rod_shop = Vector3.new(-1227.4, 11.9, -145.7), npc_unlock_island_2 = Vector3.new(-1268.8, 11.3, -110)}, island_snow = {npc_car_merchant = Vector3.new(1171.7, 9.4, -266.5), npc_daily_quest = Vector3.new(1309.7, 28.3, -361.4), npc_fish_seller = Vector3.new(1264.3, 27.7, -348.6), npc_giang_lao_snow = Vector3.new(1529.4, 143.6, -348.4), npc_phoenix = Vector3.new(1385, 11.7, -513.7), npc_raid_ticket = Vector3.new(1395.4, 27.6, -280.7), npc_rod_shop = Vector3.new(1331.6, 28.5, -330.1), npc_unlock_island_4 = Vector3.new(1239.5, 9.7, -322.6)}, island_volcano = {npc_azure_dragon = Vector3.new(2118.3, 121.9, 1295.5), npc_bamboo_rod = Vector3.new(1945.3, 18.9, 1295.6), npc_car_merchant = Vector3.new(1772.5, 9.2, 1069.3), npc_crimson_bead_rod = Vector3.new(1840.8, 9.8, 1101.2), npc_daily_quest = Vector3.new(1951.7, 9.6, 1071.7), npc_duan_gan_volcano = Vector3.new(1847.4, 12.8, 1227.3), npc_fish_seller = Vector3.new(1929.2, 9.7, 1094.7), npc_unlock_island_5 = Vector3.new(1885.8, 12.2, 1067.6)}, island_fossil = {npc_car_merchant = Vector3.new(-543.2, 10.6, 2172.3), npc_daily_quest = Vector3.new(-663, 15.5, 2316.5), npc_dread_fish_rod = Vector3.new(-886.2, 243.7, 2467.4), npc_fei_tian_fossil = Vector3.new(-872.8, 17.1, 2171.2), npc_fish_seller = Vector3.new(-757.8, 19, 2345.2), npc_ha_dieu_de_fossil = Vector3.new(-675.7, 72.9, 2267.1), npc_supreme_king = Vector3.new(-603.8, 186.4, 2541.9), npc_unlock_island_6 = Vector3.new(-555.2, 9.4, 2230.8)}}
 
 	xf = function(id, il, a)
+		local lv = rv.npcPos(il, id)
+		if lv then return lv end
 		if xp[il] and xp[il][id] then return xp[il][id] end
 		if not a then return nil end
 		for _, v in xp do
@@ -1227,7 +1256,8 @@ local function wn(f, tp, tg)
 	local _, r = lc()
 	if not wb or not r then return nil end
 	local bu, bd = nil, math.huge
-	for id, p in wz do
+	for id, p0 in wz do
+		local p = rv.npcPos(id, "npc_car_merchant") or p0
 		local d = ((p - tp) * Vector3.new(1, 0, 1)).Magnitude
 		if d < bd and ul(id) then bu, bd = id, d end
 	end
@@ -1527,7 +1557,7 @@ local function bo(f)
 		local sb = il and il:FindFirstChild("SuperBoss")
 		if il and not sb and nw - (f.s.rt or -1e9) < cf.lifetimeSeconds and os.clock() >= (f.rs or 0) then
 			f.rs = os.clock() + 10
-			sq(Vector3.new(1143, 2, 2674), 10)
+			sq(rv.npcPos("island_lotus", "__superboss") or Vector3.new(1143, 2, 2674), 10)
 			sb = il:FindFirstChild("SuperBoss")
 		end
 		for _, y in sb and sb:GetChildren() or {} do
@@ -1566,6 +1596,11 @@ local function bo(f)
 		end
 		local bpl = md("Data", "Catalog", "Boss").Pools[ek]
 		if type(bpl) == "table" and bpl[1] then
+			local qs = {}
+			for _, e in bpl do
+				if type(e) == "table" and e.id then qs[#qs + 1] = `{e.id}={select(2, rv.bossFull(e.id))}` end
+			end
+			zv(f, "bs", `qc{ek}{sa}`, `[Boss] Quota Check {ek} | Used {table.concat(qs, ", ")}`)
 			local all = true
 			for _, e in bpl do
 				if type(e) == "table" and e.id and not rv.bossFull(e.id) then all = false end
@@ -5143,6 +5178,9 @@ local fql = {t = `Fq{game:GetService("HttpService"):GenerateGUID(false)}`}
 fql.l = tz:Label({Text = fql.t})
 tz:Section({Name = "Skill Market"})
 local kql = tz:Label({Text = "Loading..."})
+tz:Section({Name = "Boss Rewards (Today)"})
+fql.bt = `Bq{game:GetService("HttpService"):GenerateGUID(false)}`
+fql.b = tz:Label({Text = fql.bt})
 
 local tm = gw:Tab({Name = "Misc", Icon = "four-squares-grid"})
 tm:Section({Name = "Unit"})
@@ -5915,6 +5953,7 @@ local function iq()
 		pcall(function() o.sg:Destroy() end)
 	end
 	local tk, lb, rb, ylb, klb, flb = {on = true}, nil, nil, nil, nil, nil
+	local bblb
 	ge.__FmQ = tk
 	local ok0, hu = pcall(gethui)
 	for _, rt in {ok0 and hu or lp.PlayerGui, lp.PlayerGui} do
@@ -5924,6 +5963,7 @@ local function iq()
 			if x:IsA("TextLabel") and x.Text == ytx then ylb = x end
 			if x:IsA("TextLabel") and x.Text == ktx then klb = x end
 			if x:IsA("TextLabel") and x.Text == fql.t then flb = x end
+			if x:IsA("TextLabel") and x.Text == fql.bt then bblb = x end
 		end
 		if lb then break end
 	end
@@ -5932,6 +5972,8 @@ local function iq()
 	if ylb then ylb.RichText = true end
 	if klb then klb.RichText = true end
 	if flb then flb.RichText = true end
+	if bblb then bblb.RichText = true end
+	fql.b:Set("Loading...")
 	fql.l:Set("Loading...")
 	iql:Set("Loading...")
 	rql:Set("Loading...")
@@ -6195,6 +6237,28 @@ local function iq()
 		end
 		return #t > 0 and table.concat(t, "\n") or "No Stock"
 	end
+	local function bd()
+		local seen, ids = {}, {}
+		for _, pool in md("Data", "Catalog", "Boss").Pools do
+			for _, e in pool do
+				if type(e) == "table" and e.id and not seen[e.id] then seen[e.id] = true ids[#ids + 1] = e.id end
+			end
+		end
+		for id in (pd() or {}).BossRewards or {} do
+			if not seen[id] then seen[id] = true ids[#ids + 1] = id end
+		end
+		table.sort(ids)
+		local t, done = {}, 0
+		for _, id in ids do
+			local full, used = rv.bossFull(id)
+			if full then done += 1 end
+			local x = `{ze(id)}: {math.floor(used or 0)} / 3{full and (lgv.v and " - Đã Đủ" or " - Limit Reached") or ""}`
+			table.insert(t, (lb and full) and `<font color="#78C882">{x}</font>` or x)
+		end
+		local head = lgv.v and `Boss Đã Đủ Hôm Nay: {done} / {#ids}` or `Bosses Done Today: {done} / {#ids}`
+		table.insert(t, 1, lb and `<b>{head}</b>` or head)
+		return table.concat(t, "\n")
+	end
 	while ge.__FmQ == tk do
 		local ok, r = cx(dt)
 		if ok and r then
@@ -6217,6 +6281,8 @@ local function iq()
 		if ok6 and r6 then fql.l:Set(yr(r6, flb)) end
 		local ok3, r3 = cx(kd)
 		if ok3 then kql:Set(r3) end
+		local ok7, r7 = cx(bd)
+		if ok7 and r7 then fql.b:Set(r7) end
 		task.wait(1)
 	end
 end
