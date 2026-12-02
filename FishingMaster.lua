@@ -231,6 +231,19 @@ rawset(rv, "sbFull", function(sc, cf, nw, kind)
 	return ok and r == true
 end)
 
+-- Boss divine: mỗi boss chỉ được thưởng 3 lần mỗi ngày (BossRewards[id] = {Count, WindowStart})
+rawset(rv, "bossFull", function(id)
+	local ok, full, used = pcall(function()
+		local e = (pd().BossRewards or {})[id]
+		if not e then return false, 0 end
+		local nw = workspace:GetServerTimeNow()
+		local o2, u = pcall(function() return md("Shared", "Lib", "raidWindow").Used(e.WindowStart or 0, e.Count or 0, nw, 86400) end)
+		if not (o2 and type(u) == "number") then u = (nw - (e.WindowStart or 0) < 86400) and (e.Count or 0) or 0 end
+		return u >= 3, u
+	end)
+	return ok and full == true, ok and used or 0
+end)
+
 local function fl() return md("Shared", "Lib", "FishStorageRules").GetState(pd()).isFull end
 
 local function zn(p) return typeof(p) == "Vector3" and `{math.floor(p.X)}, {math.floor(p.Y)}, {math.floor(p.Z)}` or "None" end
@@ -501,17 +514,29 @@ local function tr(f)
 	local h = c and c:FindFirstChild("HumanoidRootPart")
 	if not h then return nil, "No Character" end
 	local o, sw = h.CFrame, rv.Swimming and rv.Swimming:IsSwimming()
-	local np = xf("npc_fish_seller", rv.IslandRegionController:GetCurrentIslandId()) or ns("npc_fish_seller", o.Position)
+	local isl = rv.IslandRegionController:GetCurrentIslandId()
+	local function ls(p)
+		local q, x = ns("npc_fish_seller", p)
+		local ii = x and x:GetAttribute("IslandId")
+		if q and ii and isl and isl ~= "" and ii ~= isl then return nil end
+		return q
+	end
+	local np = ls(o.Position)
 	if not np then
 		sq(o.Position, 5)
-		np = ns("npc_fish_seller", o.Position)
+		np = ls(o.Position)
+	end
+	local hint = xf("npc_fish_seller", isl)
+	if not np and hint then
+		sq(hint, 8)
+		np = ls(hint)
 	end
 	if not np then
 		zx(`[Sell] No Fish Seller Near {zn(o.Position)}`)
 		return "Auto Fish Failed: No Fish Seller"
 	end
 	local hl, e = lk(f.sr(), f.kp())
-	zx(`[Sell] Start | Seller {zn(np)} | Rarity {table.concat(f.sr(), "/")} | Locked To Keep {#hl}{e and ` | {e}` or ""}`)
+	zx(`[Sell] Start | Seller {zn(np)} | Table {hint and zn(hint) or "None"} | Rarity {table.concat(f.sr(), "/")} | Locked To Keep {#hl}{e and ` | {e}` or ""}`)
 	if e then
 		local _, ue = uk(hl)
 		return nil, ue or e
@@ -1451,7 +1476,7 @@ local function bo(f)
 			if fx and fx:GetAttribute("BossSpawnerFXActive") == true then x = y end
 		end
 		local sc = (pd().SuperBoss or {})[cf.id] or {}
-		if x and rv.sbFull(sc, cf, nw, "Join") then
+		if x and (rv.sbFull(sc, cf, nw, "Join") or rv.bossFull(cf.fishId)) then
 			zv(f, "bs", "rnone", "[Rainbow] Skip: No Attempts Left Today")
 			x = nil
 		end
@@ -1479,6 +1504,17 @@ local function bo(f)
 		if lk >= ws then
 			zv(f, "bs", `killed{ws}`, `[Boss] Skip: Already Killed This Window (Last Kill {lk} >= Start {ws})`)
 			return nil
+		end
+		local bpl = md("Data", "Catalog", "Boss").Pools[ek]
+		if type(bpl) == "table" and bpl[1] then
+			local all = true
+			for _, e in bpl do
+				if type(e) == "table" and e.id and not rv.bossFull(e.id) then all = false end
+			end
+			if all then
+				zv(f, "bs", `quota{ek}`, `[Boss] Skip: Daily Reward Limit Reached ({bpl[1].id}) | Used {select(2, rv.bossFull(bpl[1].id))} / 3`)
+				return nil
+			end
 		end
 		if os.clock() < (f.bl or 0) then
 			zv(f, "bs", `lock{f.bl}`, `[Boss] Skip: Miss Lockout {math.ceil(f.bl - os.clock())} s Left`)
@@ -4029,7 +4065,8 @@ local function fs()
 				end
 				return true
 			end
-			for rr = 12, 72, 6 do
+			local rmax = math.min(40, ((cf.Fish or {}).ShoreMaxDistance or 45) - 5)
+			for rr = 12, rmax, 4 do
 				for i = 0, 31 do
 					local a = i * math.pi / 16
 					local h = not gp and workspace:Raycast(q0 + Vector3.new(math.cos(a) * rr, 100, math.sin(a) * rr), Vector3.new(0, -200, 0), ip)
@@ -4118,7 +4155,7 @@ local function fs()
 		if not ul("island_lotus") then return qw(f, "rl", "Rainbow Boss Waiting: Lotus Island Locked", "Rainbow Boss") end
 		if os.clock() < (f.rx or 0) then return nil end
 		local sc, nw = (d.SuperBoss or {})[cf.id] or {}, workspace:GetServerTimeNow()
-		if rv.sbFull(sc, cf, nw, "Join") then return nil end
+		if rv.sbFull(sc, cf, nw, "Join") or rv.bossFull(cf.fishId) then return nil end
 		local fs2, ni, pk, ux = (d.Inventory or {}).Fishes or {}, cf.summonerNpcId, "Summon", {}
 		if md("Shared", "getItemCount")(d, cf.baitId) > 0 then
 			if nw - (f.s.rt or -1e9) < cf.lifetimeSeconds then return nil end
