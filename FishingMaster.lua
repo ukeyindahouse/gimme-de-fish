@@ -1051,16 +1051,35 @@ local function wy(f, id, mp, h, o)
 	o.rc:Disconnect()
 	do
 		local live
-		local t1 = os.clock() + 3
-		repeat
-			for _, x in game:GetService("CollectionService"):GetTagged("Interactive") do
+		local CS = game:GetService("CollectionService")
+		local function fnd()
+			for _, x in CS:GetTagged("Interactive") do
 				if x:GetAttribute("InteractiveId") == "npc_car_merchant" and x:GetAttribute("IslandId") == id then
-					live = x:IsA("Model") and x:GetPivot().Position or x:IsA("BasePart") and x.Position or nil
-					break
+					return x:IsA("Model") and x:GetPivot().Position or x:IsA("BasePart") and x.Position or nil
 				end
 			end
+		end
+		local t1 = os.clock() + 3
+		repeat
+			live = fnd()
 			if not live then task.wait(0.2) end
 		until live or os.clock() > t1 or f.st ~= "Running"
+		-- NPC chưa được tải: quét tải map quanh vùng đảo (3x3 điểm) cho tới khi thấy NPC
+		if not live and f.st == "Running" then
+			for _, z in CS:GetTagged("IslandRegion") do
+				if live or f.st ~= "Running" then break end
+				if z:IsA("BasePart") and z:GetAttribute("islandId") == id then
+					local ex, ez = z.Size.X / 3, z.Size.Z / 3
+					for gx = -1, 1 do
+						for gz = -1, 1 do
+							if live or f.st ~= "Running" then break end
+							sq(Vector3.new(z.Position.X + gx * ex, 2, z.Position.Z + gz * ez), 4)
+							live = fnd()
+						end
+					end
+				end
+			end
+		end
 		zx(`[Warp] {id} | NPC Table {zn(mp)} | NPC Live {zn(live)}`)
 		if live and (live - mp).Magnitude > 3 then
 			cf = CFrame.new(live + Vector3.new(4, 3, 0))
@@ -1116,6 +1135,35 @@ local wb = true
 
 local function wx(f, id)
 	if not wb or not ul(id) or os.clock() < (f.wbc or 0) then return nil end
+	-- Gamepass Fast Travel (cổng dịch chuyển): ưu tiên nếu tài khoản có entitlement fast_travel
+	if ((pd() or {}).Entitlements or {}).fast_travel == true and os.clock() >= (f.ftc or 0) and ic() ~= id then
+		zx(`[Warp] Fast Travel {ic() ~= "" and ic() or "Sea"} -> {id}`)
+		wc(true)
+		local arrived = false
+		local pk = md("Data", "Packets", "FastTravelPackets").TravelToIsland
+		local fin, st = false, nil
+		task.spawn(function()
+			local s1, r1 = pcall(function() return pk:Fire(id, 0) end)
+			st = s1 and r1 or ("err:" .. tostring(r1):sub(1, 60))
+			fin = true
+		end)
+		local d2 = os.clock() + 5
+		repeat task.wait(0.1) until fin or os.clock() > d2 or f.st ~= "Running"
+		local d3 = os.clock() + 8
+		repeat task.wait(0.2) until ic() == id or os.clock() > d3 or f.st ~= "Running"
+		arrived = ic() == id
+		zx(`[Warp] Fast Travel {id} | Status {tostring(st)} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"}`)
+		if arrived then
+			task.wait(1.5)
+			wc(false, true)
+			zx(`[Warp] {id}: Arrived (Fast Travel)`)
+			return true
+		end
+		f.ftc = os.clock() + 300
+		zx("[Warp] Fast Travel Failed, Using Spawn Warp, Fast Travel Paused 5 Min")
+		wc(false, false)
+		if f.st ~= "Running" then return nil end
+	end
 	local mp = wm(id)
 	if not mp then return nil, "Warp Failed: No Boat Merchant" end
 	local ok, e = nil, nil
