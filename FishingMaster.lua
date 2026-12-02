@@ -1,3 +1,7 @@
+-- Userkey The Scripter | Fishing Master
+-- Version: v1.0.0 (2026-12-02)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.0.0"
+
 if not game:IsLoaded() then game.Loaded:Wait() end
 
 local ps = game:GetService("Players")
@@ -1135,6 +1139,13 @@ local wb = true
 
 local function wx(f, id)
 	if not wb or not ul(id) or os.clock() < (f.wbc or 0) then return nil end
+	-- Trước khi dịch chuyển: xác nhận loot và huỷ phiên câu (giống bước ngồi thuyền), tránh server từ chối vì đang trong phiên câu
+	pcall(function()
+		local fcw = rv.FishingController
+		fcw.FishLootConfirm:Fire()
+		fcw.FishCancel:Fire()
+	end)
+	task.wait(1)
 	-- Gamepass Fast Travel (cổng dịch chuyển): ưu tiên nếu tài khoản có entitlement fast_travel
 	if ((pd() or {}).Entitlements or {}).fast_travel == true and os.clock() >= (f.ftc or 0) and ic() ~= id then
 		zx(`[Warp] Fast Travel {ic() ~= "" and ic() or "Sea"} -> {id}`)
@@ -3601,7 +3612,8 @@ local function kv() return true end
 if ge.__FmD then pcall(function() ge.__FmD:Destroy() end) end
 ge.__FmD = nil
 -- Key gate removed; load directly into the hub.
-local gw = L:Window({Title = "Ngao - Gaming Hub | Fishing Master", Config = `FishingMaster/{lp.Name}`})
+local gw = L:Window({Title = `Userkey The Scripter | Fishing Master {(getgenv and getgenv() or _G).__FmVersion}`, Config = `FishingMaster/{lp.Name}`})
+zx(`[Script] Userkey The Scripter | Fishing Master {(getgenv and getgenv() or _G).__FmVersion}`)
 do
 	local on = gw.Notify
 	gw.Notify = function(s, q)
@@ -3636,7 +3648,7 @@ do
 			if d:IsA("LuaSourceContainer") or d.Name == "HasNotification" then d:Destroy() end
 		end
 		local t = fl:FindFirstChild("Title", true)
-		if t and t:IsA("TextLabel") then t.Text = "Ngao" end
+		if t and t:IsA("TextLabel") then t.Text = "Userkey" end
 		if gi then
 			for _, d in fl:GetDescendants() do
 				if d:IsA("ImageLabel") and d.Name == "Icon" then
@@ -3646,10 +3658,10 @@ do
 				end
 			end
 		end
-		fl.Name, fl.AnchorPoint, fl.LayoutOrder, fl.Parent = "Ngao", Vector2.zero, 0, sh
+		fl.Name, fl.AnchorPoint, fl.LayoutOrder, fl.Parent = "Userkey", Vector2.zero, 0, sh
 	else
 		fl = Instance.new("ImageButton")
-		fl.Name, fl.Size, fl.BackgroundColor3, fl.BackgroundTransparency, fl.AutoButtonColor, fl.Image = "Ngao", UDim2.fromOffset(44, 44), Color3.fromRGB(18, 18, 21), 0.08, false, gi or ""
+		fl.Name, fl.Size, fl.BackgroundColor3, fl.BackgroundTransparency, fl.AutoButtonColor, fl.Image = "Userkey", UDim2.fromOffset(44, 44), Color3.fromRGB(18, 18, 21), 0.08, false, gi or ""
 		local u = Instance.new("UICorner")
 		u.CornerRadius, u.Parent = UDim.new(0, 22), fl
 		fl.Parent = sh
@@ -5567,7 +5579,7 @@ do
 	end)
 end
 
-local rx = "Ngao-Gaming Hub"
+local rx = "Userkey The Scripter"
 
 local function nt()
 	for _, c in ge.__FmN or {} do c:Disconnect() end
