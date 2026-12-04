@@ -1,6 +1,6 @@
 -- Userkey The Scripter | Fishing Master
--- Version: v1.2.3 (2026-12-02)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.2.3"
+-- Version: v1.2.5 (2026-12-02)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.2.5"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -136,29 +136,25 @@ end
 
 local function rl(f, s, ks)
 	local fc, mv, sq, nc = rv.FishingController, rv.RodController.Moveset, 0, 0
-	local kt = f.skt or {nf = 0, nb = 0, at = os.clock() + 20}
+	local kt = f.skt or {nf = 0, at = os.clock() + 20}
 	f.skt = kt
+	local fi, nk = 0, 0
 	while f.st == "Running" and not s.cr and not s.rr do
 		local t = os.clock()
 		if s.q and t >= s.q[2] then local qd = qk[s.q[1]] or (type(s.q[1]) == "string" and #s.q[1] == 1 and s.q[1]:upper()) or nil; if qd then fc.FishQTEResponse:Fire(qd) end; s.q = nil end
-		if not (lp:GetAttribute("IsUsingSkill") or lp:GetAttribute("UnitSkillActive") or lp:GetAttribute("PlayerSkillReserved")) then
-			for _, x in ks do -- thứ tự ô skill Z, X, C, V; hết Energy vẫn bấm
-				local c = s.cd[x[1]]
-				if not c or c[1] == "Ready" or (c[1] == "Cooldown" or c[1] == "Pending") and t >= c[2] then
-					mv:Fire(x[1], x[2])
-					s.cd[x[1]], s.q = {"Pending", t + 0.4}, nil
-					kt.nf += 1
-					break
-				end
-			end
-		else
-			kt.nb += 1
+		-- Spam skill thuần: lần lượt Z, X, C, V... cứ 0.05 giây một lệnh, KHÔNG kiểm tra Energy, máu, cooldown hay khoá
+		-- (chỉ tạm ngừng khi đang chờ trả lời minigame WASD để không phá minigame)
+		if not s.q and t >= nk and #ks > 0 then
+			fi = fi % #ks + 1
+			mv:Fire(ks[fi][1], ks[fi][2])
+			kt.nf += 1
+			nk = t + 0.05
 		end
 		if t >= kt.at then
-			if kt.nf + kt.nb > 0 then
-				zx(`[Skill] Last 20s | Fires {kt.nf} | Locked Frames {kt.nb}`)
+			if kt.nf > 0 then
+				zx(`[Skill] Last 20s | Fires {kt.nf}`)
 			end
-			kt.nf, kt.nb, kt.at = 0, 0, t + 20
+			kt.nf, kt.at = 0, t + 20
 		end
 		if t >= nc and t >= s.sw and t >= s.bs then
 			sq = sq % 65535 + 1
@@ -1226,7 +1222,7 @@ local function wx(f, id)
 		if ok or f.st ~= "Running" then break end
 		wtries += 1
 		if wtries >= 2 then
-			f.f.wbc = os.clock() + 900
+			f.wbc = os.clock() + 900
 			zx(`[Warp] {id}: {e or "Warp Failed"}, Giving Up, Warp Paused 15 Min`)
 			break
 		end
