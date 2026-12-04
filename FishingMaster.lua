@@ -1,6 +1,6 @@
 -- Userkey The Scripter | Fishing Master
--- Version: v1.2.1 (2026-12-02)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.2.1"
+-- Version: v1.2.3 (2026-12-02)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.2.3"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -1134,6 +1134,7 @@ local function wy(f, id, mp, h, o)
 		local d5 = os.clock() + 1.5
 		repeat task.wait(0.1) until (pd() or {}).SpawnIsland == id or os.clock() > d5 or f.st ~= "Running"
 		if (pd() or {}).SpawnIsland == id then ok = true end
+		if not ok and type(st) == "number" and na >= 2 then break end
 		if not ok then task.wait(0.3) end
 	end
 	if ok then
@@ -1187,7 +1188,7 @@ local function wx(f, id)
 		end)
 		local d2 = os.clock() + 5
 		repeat task.wait(0.1) until fin or os.clock() > d2 or f.st ~= "Running"
-		local d3 = os.clock() + 8
+		local d3 = os.clock() + (type(st) == "number" and 3 or 8)
 		repeat task.wait(0.2) until ic() == id or os.clock() > d3 or f.st ~= "Running"
 		arrived = ic() == id
 		zx(`[Warp] Fast Travel {id} | Status {tostring(st)} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"}`)
@@ -1197,8 +1198,8 @@ local function wx(f, id)
 			zx(`[Warp] {id}: Arrived (Fast Travel)`)
 			return true
 		end
-		f.ftc = os.clock() + 300
-		zx("[Warp] Fast Travel Failed, Using Spawn Warp, Fast Travel Paused 5 Min")
+		f.ftc = os.clock() + 900
+		zx("[Warp] Fast Travel Failed, Using Spawn Warp, Fast Travel Paused 15 Min")
 		wc(false, false)
 		if f.st ~= "Running" then return nil end
 	end
@@ -1225,8 +1226,8 @@ local function wx(f, id)
 		if ok or f.st ~= "Running" then break end
 		wtries += 1
 		if wtries >= 2 then
-			f.wbc = os.clock() + 300
-			zx(`[Warp] {id}: {e or "Warp Failed"}, Giving Up, Warp Paused 5 Min`)
+			f.f.wbc = os.clock() + 900
+			zx(`[Warp] {id}: {e or "Warp Failed"}, Giving Up, Warp Paused 15 Min`)
 			break
 		end
 		zx(`[Warp] {id}: {e or "Warp Failed"}, Retrying`)
@@ -3644,6 +3645,8 @@ local gi = (function()
 	return ok and type(r) == "string" and r or nil
 end)()
 local function kv() return true end
+ge.__FmGT = (ge.__FmGT or 0) + 1
+if ge.__FmG then ge.__FmG.st = "Stopped" end
 if ge.__FmD then pcall(function() ge.__FmD:Destroy() end) end
 ge.__FmD = nil
 -- Key gate removed; load directly into the hub.
@@ -3707,6 +3710,24 @@ do
 		fu.Parent = fl
 	end
 	local hz = se ~= nil
+	-- Kéo thả: giữ và kéo nút để đổi vị trí (vị trí được lưu lại), bấm nhanh để mở/đóng menu
+	local BP = "Avenoric/Configs/FishingMaster/BtnPos.json"
+	local off, drag, moved, p0, o0 = ge.__FmBtnOff or Vector2.zero, false, false, nil, nil
+	if not ge.__FmBtnOff then
+		pcall(function()
+			if isfile and isfile(BP) then
+				local t = game:GetService("HttpService"):JSONDecode(readfile(BP))
+				off = Vector2.new(tonumber(t.x) or 0, tonumber(t.y) or 0)
+			end
+		end)
+	end
+	local function ap(bx, by, w, h)
+		local sz = sh.AbsoluteSize
+		if sz.X > 0 and sz.Y > 0 then
+			off = Vector2.new(math.clamp(off.X, -bx, math.max(sz.X - w - bx, -bx)), math.clamp(off.Y, -by, math.max(sz.Y - h - by, -by)))
+		end
+		return UDim2.fromOffset(bx + off.X, by + off.Y)
+	end
 	local function hp()
 		if hz and not (hu and hu.Parent and hu:IsDescendantOf(game)) and os.clock() - ht > 1 then
 			ht = os.clock()
@@ -3719,10 +3740,10 @@ do
 			local u, g = s:FindFirstChildOfClass("UIScale"), sh.AbsolutePosition
 			local z, c1 = s.AbsoluteSize / math.max(u and u.Scale or 1, 0.01), s.AbsolutePosition + s.AbsoluteSize / 2
 			local p = c1 * 2 - (i.AbsolutePosition + i.AbsoluteSize / 2) - z / 2 - g
-			fl.Size, fl.Position = UDim2.fromOffset(z.X, z.Y), UDim2.fromOffset(p.X, p.Y)
+			fl.Size, fl.Position = UDim2.fromOffset(z.X, z.Y), ap(p.X, p.Y, z.X, z.Y)
 			fl.Visible = hb.Enabled and hu.Parent.Visible and hu.Visible and s.Visible
 		else
-			fl.Size, fl.Position, fl.Visible = UDim2.fromOffset(44, 44), UDim2.fromOffset(16, game:GetService("GuiService"):GetGuiInset().Y + 8), true
+			fl.Size, fl.Position, fl.Visible = UDim2.fromOffset(44, 44), ap(16, game:GetService("GuiService"):GetGuiInset().Y + 8, 44, 44), true
 		end
 	end
 	hp()
@@ -3743,7 +3764,32 @@ do
 	end))
 	table.insert(cs, fl.MouseButton1Down:Connect(function() fa(0.9) end))
 	table.insert(cs, fl.MouseButton1Up:Connect(function() fa(fv and 1.05 or 1) end))
-	table.insert(cs, fl.Activated:Connect(function() if gw.Main.Visible then gw:Hide() else gw:Show() end end))
+	table.insert(cs, fl.Activated:Connect(function()
+		if moved then moved = false return end
+		if gw.Main.Visible then gw:Hide() else gw:Show() end
+	end))
+	local UIS = game:GetService("UserInputService")
+	table.insert(cs, fl.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			drag, moved, p0, o0 = true, false, Vector2.new(i.Position.X, i.Position.Y), off
+		end
+	end))
+	table.insert(cs, UIS.InputChanged:Connect(function(i)
+		if drag and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local d = Vector2.new(i.Position.X, i.Position.Y) - p0
+			if moved or d.Magnitude > 8 then
+				moved = true
+				off = o0 + d
+			end
+		end
+	end))
+	table.insert(cs, UIS.InputEnded:Connect(function(i)
+		if drag and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+			drag = false
+			ge.__FmBtnOff = off
+			if moved and writefile then pcall(writefile, BP, game:GetService("HttpService"):JSONEncode({x = off.X, y = off.Y})) end
+		end
+	end))
 	local function dn()
 		for _, c in cs do c:Disconnect() end
 		table.clear(cs)
@@ -4673,7 +4719,8 @@ end
 
 local function gl(j)
 	local sc = rv.SkillGachaController
-	while j.st == "Running" do
+	local function on() return j.st == "Running" and ge.__FmGT == j.tk and L.Flags.gs == true end
+	while on() do
 		local k, cr = L.Flags.gr == "x10" and 10 or 1, gm[L.Flags.gk]
 		local cc = cr and md("Data", "Config", "CrateConfig").GetCrate(cr)
 		if cr and not cc then
@@ -4701,11 +4748,11 @@ local function gl(j)
 			continue
 		end
 		j.rq = true
-		while j.st == "Running" and fw() do task.wait(0.5) end
-		if j.st ~= "Running" then return end
+		while on() and fw() do task.wait(0.5) end
+		if not on() then j.rq = false return end
 		j.bz, j.rq = true, false
 		local r
-		while j.st == "Running" do
+		while on() do
 			local rc = ut or not (cc or ag) and sc
 			if rc then rc._requestId = (tonumber(rc._requestId) or 0) + 1 end
 			r = cc and rv.CrateGachaController.OpenPacket:Fire(cr, k) or ag and rv.AuraGachaController.Pull:Fire(k) or ut and ut.Pull:Fire(k, ut._requestId) or not (cc or ag or ut) and sc.Pull:Fire("Coin", k, sc._requestId)
@@ -4725,7 +4772,7 @@ local function gl(j)
 			if not ca() then break end
 		end
 		j.bz = false
-		if j.st ~= "Running" then return end
+		if not on() then return end
 		if type(r) ~= "table" then
 			j.why = "Auto Roll Failed: No Response"
 			return
@@ -4740,13 +4787,16 @@ end
 
 local gs
 local function gg()
+	ge.__FmGT = (ge.__FmGT or 0) + 1
+	local mytk = ge.__FmGT
 	local o = ge.__FmG
 	if o then
 		o.st = "Stopped"
 		local dl = os.clock() + 5
 		repeat task.wait(0.1) until o.dn or os.clock() > dl
 	end
-	local j = {st = "Running", dn = false, nt = false, bz = false, rq = false}
+	if ge.__FmGT ~= mytk then return end
+	local j = {st = "Running", dn = false, nt = false, bz = false, rq = false, tk = mytk}
 	ge.__FmG = j
 	task.spawn(function()
 		while not j.dn do
@@ -5173,14 +5223,13 @@ local sql = tz:Label({Text = ktx})
 local ytx = `Yq{game:GetService("HttpService"):GenerateGUID(false)}`
 tz:Section({Name = "Soul Quest"})
 local yql = tz:Label({Text = ytx})
-tz:Section({Name = "Rod Forge"})
-local fql = {t = `Fq{game:GetService("HttpService"):GenerateGUID(false)}`}
-fql.l = tz:Label({Text = fql.t})
-tz:Section({Name = "Skill Market"})
-local kql = tz:Label({Text = "Loading..."})
+local fql = {}
 tz:Section({Name = "Boss Rewards (Today)"})
 fql.bt = `Bq{game:GetService("HttpService"):GenerateGUID(false)}`
 fql.b = tz:Label({Text = fql.bt})
+tz:Section({Name = "Raid (Today)"})
+fql.rt = `Rq{game:GetService("HttpService"):GenerateGUID(false)}`
+fql.r = tz:Label({Text = fql.rt})
 
 local tm = gw:Tab({Name = "Misc", Icon = "four-squares-grid"})
 tm:Section({Name = "Unit"})
@@ -5199,7 +5248,10 @@ tq:Section({Name = "Gacha"})
 tq:Dropdown({Name = "Select Gacha", Options = ga, Default = "Skill Master", Flag = "gk"})
 tq:Dropdown({Name = "Select Roll", Options = {"x1", "x10"}, Default = "x1", Flag = "gr"})
 gs = tq:Toggle({Name = "Auto Roll", Flag = "gs", Callback = function(v)
-	if v then wg("gs", gg) elseif ge.__FmG then ge.__FmG.st = "Stopped" end
+	if v then wg("gs", gg) else
+		ge.__FmGT = (ge.__FmGT or 0) + 1
+		if ge.__FmG then ge.__FmG.st = "Stopped" end
+	end
 end})
 tq:Section({Name = "Skill Market"})
 tq:Dropdown({Name = "Select Skills", Options = mz, Default = {}, Multi = true, Flag = "mm"})
@@ -5952,8 +6004,8 @@ local function iq()
 		o.on = false
 		pcall(function() o.sg:Destroy() end)
 	end
-	local tk, lb, rb, ylb, klb, flb = {on = true}, nil, nil, nil, nil, nil
-	local bblb
+	local tk, lb, rb, ylb, klb = {on = true}, nil, nil, nil, nil
+	local bblb, rrlb
 	ge.__FmQ = tk
 	local ok0, hu = pcall(gethui)
 	for _, rt in {ok0 and hu or lp.PlayerGui, lp.PlayerGui} do
@@ -5962,8 +6014,8 @@ local function iq()
 			if x:IsA("TextLabel") and x.Text == rtx then rb = x end
 			if x:IsA("TextLabel") and x.Text == ytx then ylb = x end
 			if x:IsA("TextLabel") and x.Text == ktx then klb = x end
-			if x:IsA("TextLabel") and x.Text == fql.t then flb = x end
 			if x:IsA("TextLabel") and x.Text == fql.bt then bblb = x end
+			if x:IsA("TextLabel") and x.Text == fql.rt then rrlb = x end
 		end
 		if lb then break end
 	end
@@ -5971,10 +6023,10 @@ local function iq()
 	if rb then rb.RichText = true end
 	if ylb then ylb.RichText = true end
 	if klb then klb.RichText = true end
-	if flb then flb.RichText = true end
 	if bblb then bblb.RichText = true end
+	if rrlb then rrlb.RichText = true end
+	fql.r:Set("Loading...")
 	fql.b:Set("Loading...")
-	fql.l:Set("Loading...")
 	iql:Set("Loading...")
 	rql:Set("Loading...")
 	yql:Set("Loading...")
@@ -6182,60 +6234,23 @@ local function iq()
 		end
 		return table.concat(t, "\n")
 	end
-	local function fd()
-		local d, ct, cf = pd(), md("Data", "Catalog"), md("Data", "Config", "RodForgeConfig")
-		local rs, gf, rv1, hi, tg = d.Rods or {}, md("Shared", "Lib", "RodModifiers").GetForgedStats, L.Flags.fm == "Reforge V1 To Perfect", 0, nil
-		local function rn(id) return (ct.Rod.GetById(id) or {}).name or id end
-		for i, id in cf.Order do
-			if rs[id] ~= nil then hi = i end
-		end
-		local hs = hi > 0 and gf(cf.Order[hi], rs[cf.Order[hi]])
-		local t = {{`Owned: {hi > 0 and `{rn(cf.Order[hi])} ({hs and hs.quality or "?"})` or "None"}`}}
-		if rv1 then
-			local q1 = gf(cf.Order[1], rs[cf.Order[1]])
-			if not (q1 and q1.quality == cf.QualityNames[#cf.QualityNames]) then tg = cf.Order[1] end
-		else
-			tg = cf.Order[hi + 1]
-		end
-		if not tg then
-			table.insert(t, 1, {rv1 and `{rn(cf.Order[1])} Is Perfect` or "Rod Forge Chain Done", nil, nil, true})
-			return t
-		end
-		local rc, st = cf.Recipes[tg], md("Shared", "Lib", "RodForgeRules").GetStatus(d, tg) or {}
-		table.insert(t, 1, {`{rv1 and "Reforge" or "Next"}: {rn(tg)}{st.ready and " (Ready)" or ""}`, nil, nil, true})
-		table.insert(t, {`Lotus Island: {st.hasIsland7 and "Unlocked" or "Locked"}`, st.hasIsland7 == true, "Forge is on Lotus"})
-		if rc.previousRodId then table.insert(t, {`{rn(rc.previousRodId)}: {st.hasPreviousRod and "Owned" or "Missing"}`, st.hasPreviousRod == true, "Used up by the forge"}) end
-		local fi, jg, nr, nj = ((d.Inventory or {}).Fishes or {}), {}, {}, 0
-		for _, x in (ct.Island.GetById("island_jungle") or {}).fishes or {} do jg[x.fishId] = true end
-		for _, u in st.fishUids or {} do
-			local x = fi[u]
-			local fo = x and ct.Fish.GetById(x.fishId)
-			if fo then nr[fo.rarity] = (nr[fo.rarity] or 0) + 1 end
-			if x and jg[x.fishId] then nj += 1 end
-		end
-		local n = #(st.fishUids or {})
-		if rc.fishKind == "Rarities" then
-			for _, r in {"Common", "Uncommon", "Rare", "Epic", "Legendary"} do table.insert(t, {`{r} Fish: {nr[r] or 0} / 1`, (nr[r] or 0) >= 1, "Any island, unlocked"}) end
-		elseif rc.fishKind == "Island7Legendary" then
-			table.insert(t, {`Lotus Legendary Fish: {n} / {rc.fishCount}`, n >= rc.fishCount, "From Lotus Island, unlocked"})
-		elseif rc.fishKind == "Islands23Legendary" then
-			table.insert(t, {`Jungle Legendary Fish: {nj} / {rc.fishCount / 2}`, nj >= rc.fishCount / 2, "From Jungle Island, unlocked"})
-			table.insert(t, {`Desert Legendary Fish: {n - nj} / {rc.fishCount / 2}`, n - nj >= rc.fishCount / 2, "From Desert Island, unlocked"})
-		else
-			table.insert(t, {`Boss Fish: {n} / {rc.fishCount}`, n >= rc.fishCount, "Needs Auto Boss, unlocked"})
-		end
-		if rc.mythicalBookCount > 0 then table.insert(t, {`Mythical Book: {st.bookId and 1 or 0} / {rc.mythicalBookCount}`, st.bookId ~= nil, st.bookId and `{(ct.Skill.GetById(st.bookId) or {}).name or st.bookId} will be used up` or "Unequipped Mythical book"}) end
-		if rc.coinCost > 0 then table.insert(t, {`Coins: {nf(d.Coin or 0)} / {nf(rc.coinCost)}`, (d.Coin or 0) >= rc.coinCost}) end
-		if rc.gemCost > 0 then table.insert(t, {`Gems: {nf(d.Gem or 0)} / {nf(rc.gemCost)}`, (d.Gem or 0) >= rc.gemCost}) end
-		return t
-	end
-	local function kd()
-		local st, ct, t = game:GetService("ReplicatedStorage"):GetAttribute("SkillMarketStock"), md("Data", "Catalog"), {}
-		for id in (type(st) == "string" and st or ""):gmatch("[^,]+") do
-			local x = ct.Skill.GetById(id)
-			table.insert(t, x and x.name or id)
-		end
-		return #t > 0 and table.concat(t, "\n") or "No Stock"
+	local function rq2()
+		local d, cf = pd(), md("Data", "Config", "RaidConfig")
+		local r, nw, wu = d and d.Raid or {}, workspace:GetServerTimeNow(), md("Shared", "Lib", "raidWindow").Used
+		local rw = wu(r.RewardWindowStart or 0, r.RewardCount or 0, nw, cf.WindowSeconds)
+		local ex = wu(r.ExchangeWindowStart or 0, r.ExchangeCount or 0, nw, cf.WindowSeconds)
+		local ru = wu(r.RunWindowStart or 0, r.RunCount or 0, nw, cf.WindowSeconds)
+		local rl2, el2 = cf.RewardsPerWindow or 3, cf.ExchangesPerWindow or 4
+		local tkn = md("Shared", "getItemCount")(d, cf.TicketId)
+		local vn = lgv.v
+		local l1 = `{vn and "Thưởng Raid" or "Raid Rewards"}: {math.floor(rw)} / {rl2}{rw >= rl2 and (vn and " - Đã Đủ" or " - Limit Reached") or ""}`
+		if lb and rw >= rl2 then l1 = `<font color="#78C882">{l1}</font>` end
+		return table.concat({
+			l1,
+			`{vn and "Đổi Vé" or "Ticket Exchanges"}: {math.floor(ex)} / {el2}`,
+			`{vn and "Số Lần Chạy" or "Runs"}: {math.floor(ru)}`,
+			`{vn and "Vé Hiện Có" or "Tickets Owned"}: {tkn}`,
+		}, "\n")
 	end
 	local function bd()
 		local seen, ids = {}, {}
@@ -6277,12 +6292,10 @@ local function iq()
 		if ok5 then sql:Set(rs(r5, klb, "Skill")) end
 		local ok4, r4 = cx(yd)
 		if ok4 and r4 then yql:Set(yr(r4, ylb)) end
-		local ok6, r6 = cx(fd)
-		if ok6 and r6 then fql.l:Set(yr(r6, flb)) end
-		local ok3, r3 = cx(kd)
-		if ok3 then kql:Set(r3) end
 		local ok7, r7 = cx(bd)
 		if ok7 and r7 then fql.b:Set(r7) end
+		local ok8, r8 = cx(rq2)
+		if ok8 and r8 then fql.r:Set(r8) end
 		task.wait(1)
 	end
 end
