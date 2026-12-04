@@ -1,6 +1,6 @@
 -- Userkey The Scripter | Fishing Master
--- Version: v1.2.5 (2026-12-02)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.2.5"
+-- Version: v1.3.0 (2026-12-02)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.3.0"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -4292,12 +4292,24 @@ local function fs()
 		if not ul("island_lotus") then return qw(f, "rl", "Rainbow Boss Waiting: Lotus Island Locked", "Rainbow Boss") end
 		if os.clock() < (f.rx or 0) then return nil end
 		local sc, nw = (d.SuperBoss or {})[cf.id] or {}, workspace:GetServerTimeNow()
-		if rv.sbFull(sc, cf, nw, "Join") or rv.bossFull(cf.fishId) then return nil end
+		if rv.sbFull(sc, cf, nw, "Join") then return nil end
+		local hoard = rv.bossFull(cf.fishId) -- đã đủ 3/3 hôm nay
+		if hoard and L.Flags.rw ~= true then return nil end
+		-- Chế độ tích mồi: vẫn câu cá và chế mồi Rainbow nhưng không triệu hồi; hết giới hạn mồi thì tự tắt Auto Rainbow Boss
+		local function stop(why)
+			zx(`[Rainbow] {why}, Auto Rainbow Boss Off`)
+			f.nq = {Title = "Rainbow Boss", Text = `{why}. Auto Rainbow Boss Turned Off`}
+			if ge.__FmRwTg then ge.__FmRwTg:Set(false) end
+			return nil
+		end
 		local fs2, ni, pk, ux = (d.Inventory or {}).Fishes or {}, cf.summonerNpcId, "Summon", {}
-		if md("Shared", "getItemCount")(d, cf.baitId) > 0 then
+		if not hoard and md("Shared", "getItemCount")(d, cf.baitId) > 0 then
 			if nw - (f.s.rt or -1e9) < cf.lifetimeSeconds then return nil end
 		else
-			if rv.sbFull(sc, cf, nw, "Craft") then return nil end
+			if rv.sbFull(sc, cf, nw, "Craft") then
+				if hoard then return stop("Bait Craft Limit Reached") end
+				return nil
+			end
 			local sp, kp = md("Shared", "Lib", "QuestFishRules").SpeciesOf(cf.recipe.islandId, cf.recipe.rarity), f.kp()
 			if #sp ~= cf.recipe.species then return nil end
 			for _, fi in sp do
@@ -4323,7 +4335,8 @@ local function fs()
 			return true, e
 		end
 		local nm = ({[0] = "Ok", "Not Loaded", "Not Near", "No Bait", "Daily Limit", "Missing Fish", "Busy", "Error", "Island Locked"})[st or -1] or tostring(st or "No Response")
-		zx(`[Rainbow] {pk}: {nm}`)
+		zx(`[Rainbow] {pk}: {nm}{hoard and " | Hoarding Bait" or ""}`)
+		if hoard and st == 4 then return stop("Bait Limit Reached") end
 		if st == 0 then
 			if pk == "Summon" then f.s.rt = workspace:GetServerTimeNow() end
 			f.nq = {Title = "Rainbow Boss", Text = pk == "Summon" and "Celestial Rainbow Summoned" or "Rainbow Bait Crafted"}
@@ -5181,6 +5194,7 @@ do
 	qq.au = gt:Toggle({Name = "Auto Unlock Island", Flag = "au", Callback = qo("au")})
 	qq.dq = gt:Toggle({Name = "Auto Daily Quest", Flag = "dq", Callback = qo("dq")})
 	qq.rw = gt:Toggle({Name = "Auto Rainbow Boss", Flag = "rw", Callback = qo("rw")})
+	ge.__FmRwTg = qq.rw
 
 	gt:Section({Name = "Raid"})
 	gt:Dropdown({Name = "Select Raid", Options = {"Solo", "With Friends", "Anyone"}, Default = "Solo", Flag = "rt"})
