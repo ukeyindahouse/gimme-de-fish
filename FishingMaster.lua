@@ -1,6 +1,6 @@
 -- Userkey The Scripter | Fishing Master
--- Version: v1.3.0 (2026-12-02)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.3.0"
+-- Version: v1.4.1 (2026-12-02)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.4.1"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -214,6 +214,33 @@ rawset(rv, "bossFull", function(id)
 		return u >= 3, u
 	end)
 	return ok and full == true, ok and used or 0
+end)
+
+rawset(rv, "stName", function(n)
+	if type(n) ~= "number" then return tostring(n) end
+	rv.__stc = rv.__stc or {}
+	if rv.__stc[n] then return rv.__stc[n] end
+	local pri, oth = {}, {}
+	pcall(function()
+		for _, m in game:GetService("ReplicatedStorage").Data.Enums:GetChildren() do
+			if m:IsA("ModuleScript") then
+				local ok2, t = pcall(require, m)
+				if ok2 and type(t) == "table" and t.Ok ~= nil then
+					for k, v in pairs(t) do
+						if v == n and type(k) == "string" then
+							local nm = m.Name:lower()
+							table.insert((nm:find("spawn") or nm:find("travel") or nm:find("island")) and pri or oth, `{m.Name}.{k}`)
+						end
+					end
+				end
+			end
+		end
+	end)
+	local l = #pri > 0 and pri or oth
+	table.sort(l)
+	local r = `{n}{#l > 0 and ` ({table.concat(l, "/"):sub(1, 120)})` or ""}`
+	rv.__stc[n] = r
+	return r
 end)
 
 local function fl() return md("Shared", "Lib", "FishStorageRules").GetState(pd()).isFull end
@@ -1113,24 +1140,36 @@ local function wy(f, id, mp, h, o)
 			task.wait(0.5)
 		end
 	end
-	local dl, na = os.clock() + 6, 0
-	-- Game update: on_select của hội thoại giờ chỉ hiện UI, nên gọi thẳng packet đặt spawn
+	local dl, na = os.clock() + 9, 0
 	local spk = md("Data", "Packets", "SpawnPackets").SetSpawnAtUnlockNPC
+	local lx2
 	while not ok and os.clock() < dl and f.st == "Running" do
 		na += 1
-		local fin, st = false, nil
+		-- (1) hành động "Set Spawn" của hội thoại NPC (cách gốc của game)
+		local dn2 = false
 		task.spawn(function()
-			local s1, r1 = pcall(function() return spk:Fire() end)
-			st = s1 and r1 or ("err:" .. tostring(r1):sub(1, 60))
-			fin = true
+			pcall(function() sp.CreateAction(true, {}, {}).on_select(function(x) lx2, dn2 = x, true end) end)
+			dn2 = true
 		end)
-		local d2 = os.clock() + 3
-		repeat task.wait() until fin or os.clock() > d2
-		lx = st
-		local d5 = os.clock() + 1.5
-		repeat task.wait(0.1) until (pd() or {}).SpawnIsland == id or os.clock() > d5 or f.st ~= "Running"
+		local d1 = os.clock() + 2
+		repeat task.wait(0.1) until dn2 or (pd() or {}).SpawnIsland == id or os.clock() > d1 or f.st ~= "Running"
 		if (pd() or {}).SpawnIsland == id then ok = true end
-		if not ok and type(st) == "number" and na >= 2 then break end
+		-- (2) gọi thẳng packet đặt spawn
+		if not ok and f.st == "Running" then
+			local fin, st = false, nil
+			task.spawn(function()
+				local s1, r1 = pcall(function() return spk:Fire() end)
+				st = s1 and r1 or ("err:" .. tostring(r1):sub(1, 60))
+				fin = true
+			end)
+			local d2 = os.clock() + 3
+			repeat task.wait() until fin or os.clock() > d2
+			lx = st
+			local d5 = os.clock() + 1.5
+			repeat task.wait(0.1) until (pd() or {}).SpawnIsland == id or os.clock() > d5 or f.st ~= "Running"
+			if (pd() or {}).SpawnIsland == id then ok = true end
+		end
+		if not ok and na >= 3 then break end
 		if not ok then task.wait(0.3) end
 	end
 	if ok then
@@ -1138,7 +1177,7 @@ local function wy(f, id, mp, h, o)
 		repeat task.wait() until (pd() or {}).SpawnIsland == id or os.clock() > d3 or f.st ~= "Running"
 	end
 	o.hb:Disconnect()
-	zx(`[Warp] {id} | Region Event {rg and "Yes" or "No"} | Set Spawn {ok and "Ok" or "Failed"} After {na} Tries | Result {tostring(lx)} | Spawn Island {(pd() or {}).SpawnIsland or "?"}`)
+	zx(`[Warp] {id} | Region Event {rg and "Yes" or "No"} | Set Spawn {ok and "Ok" or "Failed"} After {na} Tries | Result {rv.stName(lx)} | Dialogue {tostring(lx2)} | Spawn Island {(pd() or {}).SpawnIsland or "?"}`)
 	if f.st ~= "Running" then return nil end
 	if not ok then return nil, "Warp Failed: Spawn Not Set" end
 	if (pd() or {}).SpawnIsland ~= id then return nil, "Warp Failed: Spawn Island Unchanged" end
@@ -1187,15 +1226,15 @@ local function wx(f, id)
 		local d3 = os.clock() + (type(st) == "number" and 3 or 8)
 		repeat task.wait(0.2) until ic() == id or os.clock() > d3 or f.st ~= "Running"
 		arrived = ic() == id
-		zx(`[Warp] Fast Travel {id} | Status {tostring(st)} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"}`)
+		zx(`[Warp] Fast Travel {id} | Status {rv.stName(st)} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"}`)
 		if arrived then
 			task.wait(1.5)
 			wc(false, true)
 			zx(`[Warp] {id}: Arrived (Fast Travel)`)
 			return true
 		end
-		f.ftc = os.clock() + 900
-		zx("[Warp] Fast Travel Failed, Using Spawn Warp, Fast Travel Paused 15 Min")
+		f.ftc = os.clock() + 120
+		zx("[Warp] Fast Travel Failed, Using Spawn Warp, Fast Travel Paused 2 Min")
 		wc(false, false)
 		if f.st ~= "Running" then return nil end
 	end
@@ -1222,8 +1261,8 @@ local function wx(f, id)
 		if ok or f.st ~= "Running" then break end
 		wtries += 1
 		if wtries >= 2 then
-			f.wbc = os.clock() + 900
-			zx(`[Warp] {id}: {e or "Warp Failed"}, Giving Up, Warp Paused 15 Min`)
+			f.wbc = os.clock() + 120
+			zx(`[Warp] {id}: {e or "Warp Failed"}, Giving Up, Warp Paused 2 Min`)
 			break
 		end
 		zx(`[Warp] {id}: {e or "Warp Failed"}, Retrying`)
@@ -1602,7 +1641,25 @@ local function bo(f)
 			for _, e in bpl do
 				if type(e) == "table" and e.id and not rv.bossFull(e.id) then all = false end
 			end
-			if all then
+			-- ngoại lệ: quest skill đang cần hạ đúng boss này thì vẫn đánh dù đã đủ 3 lần thưởng
+			local need = false
+			if all and L.Flags.ka == true then
+				local cqx = (pd().Quest or {}).Current or {}
+				local cfx = (md("Data", "Config", "QuestConfig").Data or {})[cqx.Id] or {}
+				local pgx = cqx.Progress or {}
+				for _, t in cfx.trackers or {} do
+					if t.fishId and (tonumber(pgx[t.field]) or 0) < t.target then
+						for _, e in bpl do
+							if type(e) == "table" and e.id == t.fishId then need = true end
+						end
+					end
+				end
+				local t1 = cfx.tracker
+				if t1 and t1.fishKind == "Boss" and (tonumber(pgx[t1.field]) or 0) < t1.target then need = true end
+			end
+			if all and need then
+				zv(f, "bs", `quotaneed{ek}`, `[Boss] Daily Limit Reached But Skill Quest Needs It ({bpl[1].id}), Continuing`)
+			elseif all then
 				zv(f, "bs", `quota{ek}`, `[Boss] Skip: Daily Reward Limit Reached ({bpl[1].id}) | Used {select(2, rv.bossFull(bpl[1].id))} / 3`)
 				return nil
 			end
@@ -1707,20 +1764,20 @@ local qt, qz, qm = {
 	{"heaven_piercer_turtle_rod", "island_fossil", "island_fossil", "Heaven Piercer Turtle Rod", {RequiredFish = 0}, {"Legendary", "island_fossil"}, nil, "island_fossil"},
 	{"zen_staff_rod", "island_fossil", "island_fossil", "Zen Staff Rod", {RequiredFish = 0}, nil, nil, "island_fossil"},
 	{"dread_fish_rod", "island_fossil", "island_fossil", "Dread Fish Rod", {RequiredFish = 0}, {"Mythical", "island_fossil"}, nil, "island_fossil"},
-	{"taiji_hooking_art_v2", "island_snow", "island_snow", "Taiji Hooking Art V2 Upgrade", {RequiredKills = 0}, nil, nil, nil, nil, nil, nil, nil, true},
 	{"godslayer_rod_chain", "island_lotus", "island_lotus", "Godslayer Rod Chain", {}, nil, nil, nil, nil, {
-		{"godslayer_rod_v1_inheritance", "island_lotus", "island_lotus", "Godslayer Rod V1", {RequiredFish = 0}, nil, nil, "island_lotus"},
-		{"golden_beast_rod_inheritance", "island_lotus", "island_lotus", "Golden Beast Rod", nil, nil, nil, "island_lotus"},
-		{"diamond_dragon_rod_inheritance", "island_lotus", "island_lotus", "Diamond Dragon Rod"},
-		{"godslayer_rod_v2_inheritance", "island_lotus", "island_lotus", "Godslayer Rod V2", {}, nil, nil, nil, nil, nil, "island_snow"},
+		{"godslayer_rod_v1", "island_lotus", "island_lotus", "Godslayer Rod V1", nil, nil, nil, "island_fossil"},
+		{"diamond_dragon_rod", "island_lotus", "island_lotus", "Diamond Dragon Rod"},
+		{"golden_beast_rod", "island_lotus", "island_lotus", "Golden Beast Rod", nil, nil, nil, "island_lotus"},
+		{"godslayer_rod_v2", "island_lotus", "island_lotus", "Godslayer Rod V2", nil, nil, nil, nil, nil, nil, "island_snow"},
 	}},
-	{"heaven_earth_reversal", "island_volcano", "island_volcano", "Heaven & Earth Reversal", {}, nil, nil, "island_volcano", nil, nil, nil, true},
-	{"taiji_nine_palaces_hook", "island_fossil", "island_fossil", "Taiji Nine Palaces Hook", {}, nil, nil, "island_fossil", nil, nil, "island_snow", true},
-	{"one_hook_supreme_v2", "island_desert", "island_desert", "One Hook Supreme V2 Upgrade", {}, nil, nil, "island_desert", nil, nil, nil, true},
-	{"rod_gate_70_percent", "island_starter", "island_fossil", "Rod Gate 70% Upgrade", {}, nil, nil, "*", nil, nil, nil, true},
-	{"primordial_eight_trigrams_art", "island_snow", "island_snow", "Primordial Eight Trigrams Art", {}, nil, nil, "*", nil, nil, nil, true},
-	{"ultimate_taiji_nine_palaces", "island_lotus", "island_snow", "Ultimate Taiji Nine Palaces Hook Art", {}, nil, nil, "*", nil, nil, nil, true},
-	{"triple_break", "island_starter", "island_fossil", "Triple Break", {}, nil, nil, "*", nil, nil, nil, true},
+	{"taiji_hooking_art_v2", "island_snow", "island_snow", "Taiji Hooking Art V2 Upgrade", nil, nil, nil, "*", nil, nil, nil, true},
+	{"heaven_earth_reversal", "island_desert", "island_desert", "Heaven & Earth Reversal", nil, nil, nil, nil, nil, nil, nil, true},
+	{"one_hook_supreme_v2", "island_lotus", "island_lotus", "One Hook Supreme V2 Upgrade", nil, nil, nil, "island_lotus", nil, nil, nil, true},
+	{"primordial_eight_trigrams_art", "island_snow", "island_snow", "Primordial Eight Trigrams Art", nil, nil, nil, "*", nil, nil, nil, true},
+	{"ultimate_taiji_nine_palaces", "island_lotus", "island_snow", "Ultimate Taiji Nine Palaces Hook Art", nil, nil, nil, "*", nil, nil, nil, true},
+	{"heaven_lifting_hook", "island_desert", "island_desert", "Heaven-Lifting Hook", nil, nil, nil, nil, nil, nil, nil, true},
+	{"pure_yang_hooking_art", "island_volcano", "island_volcano", "Pure Yang Hooking Art", nil, nil, nil, "*", nil, nil, nil, true},
+	{"upside_down_golden_hook", "island_jungle", "island_jungle", "Upside-Down Golden Hook", nil, nil, nil, "*", nil, nil, nil, true},
 }, {}, {}
 for _, q in qt do
 	if not (q[12] or q[13]) then table.insert(qz, q[4]) end
@@ -1776,20 +1833,20 @@ local function qc(q, d, pr)
 		if (n[k] or 0) < v then ok = false end
 	end
 	if type(fa) == "table" then
+		local sp3 = {}
 		for _, lk in {false, true} do
 			for u, x in d.Inventory and d.Inventory.Fishes or {} do
 				local fi = ct.Fish.GetById(x.fishId)
-				if na < (fa.count or 1) and not ks[u] and (x.locked == true) == lk and fi and (not fa.kind or fi.kind == fa.kind) and (not fa.rarity or fi.rarity == fa.rarity) and (not fa.minWeightExclusive or (x.weight or 0) > fa.minWeightExclusive) then na, ks[u] = na + 1, true end
+				if na < (fa.count or 1) and not ks[u] and (not fa.distinct or not sp3[x.fishId]) and (x.locked == true) == lk and fi and (not fa.kind or fi.kind == fa.kind) and (not fa.rarity or fi.rarity == fa.rarity) and (not fa.minWeightExclusive or (x.weight or 0) > fa.minWeightExclusive) then na, ks[u], sp3[x.fishId] = na + 1, true, true end
 			end
 		end
 		if na < (fa.count or 1) then ok = false end
 	end
 	if id == "crimson_bead_rod" and (pr.CurrentFished or 0) < (pr.RequiredFished or 1) then ok = false end
-	if (id == "zen_staff_rod" or id == "godslayer_rod_v1_inheritance") and (pr.CurrentFish or 0) < (pr.RequiredFish or 1) then ok = false end
+	if (id == "zen_staff_rod" or id == "godslayer_rod_v1") and (pr.CurrentFish or 0) < (pr.RequiredFish or 1) then ok = false end
 	if id == "bamboo_rod" and md("Shared", "getItemCount")(d, "bamboo_fragment") < (pr.RequiredBamboo or 1) then ok = false end
-	if id == "taiji_hooking_art_v2" and ((pr.CurrentKills or 0) < (pr.RequiredKills or 1) or (((d.Inventory or {}).Books or {}).taiji_hooking_art or 0) < (pr.RequiredBookCount or 1)) then ok = false end
 	if (id == "azure_dragon" or id == "supreme_king") and (pr.CurrentUsedSkill or 0) < (pr.CatchWithSkill or (id == "azure_dragon" and 100 or 5)) then ok = false end
-	if id == "phoenix" or id == "supreme_king" or id == "godslayer_rod_v2_inheritance" then
+	if id == "phoenix" or id == "supreme_king" or id == "godslayer_rod_v2" then
 		for b, v in id == "phoenix" and qf.PhoenixRequiredBooks or id == "supreme_king" and (pr.RequiredBooks or {rod_gate_20_percent = 1}) or pr.RequiredBooks or {} do
 			if (((d.Inventory or {}).Books or {})[b] or 0) < v then ok = false end
 		end
@@ -1809,7 +1866,9 @@ local function qc(q, d, pr)
 end
 
 local function qn(f)
+	local qd2 = md("Data", "Config", "QuestConfig").Data or {}
 	for _, q in qd do
+		if not qd2[q[1]] then continue end
 		if not ul(q[3]) then return ul(q[2]) and not f.qx[q[1]] and q or nil end
 	end
 	return nil
@@ -1824,22 +1883,18 @@ local function qp(f)
 	local q, d = f.qs(), pd()
 	if not q or f.qx[q[1]] then return nil end
 	if q[10] then
-		local ir, c, ci = md("Shared", "Lib", "questRules").IsCompleted, q[10], ((d.Quest or {}).Current or {}).Id
-		local x = not ir(d, c[1][1]) and c[1] or nil
-		for _, y in x and {} or c do
-			if y[1] == ci and not ir(d, ci) then x = y end
+		local ir, c = md("Shared", "Lib", "questRules").IsCompleted, q[10]
+		local x
+		for _, y in c do
+			if not ir(d, y[1]) then x = y break end
 		end
-		for i = 2, 3 do
-			if not x and not ir(d, c[i][1]) and qc(c[i], d, qe(c[i][1], {})) then x = c[i] end
-		end
-		x = x or not ir(d, c[2][1]) and c[2] or not ir(d, c[3][1]) and c[3] or not ir(d, c[4][1]) and c[4] or nil
 		if not x then
 			f.qx[q[1]], f.nq = true, {Title = "Rod Quest", Text = `{q[4]} Already Done`}
 			return nil
 		end
 		if not ul(x[2]) then return qw(f, `i{q[1]}`, `Rod Quest Waiting: Island Locked`) end
-		if x[1] == "diamond_dragon_rod_inheritance" and not f.ab() then qw(f, `a{x[1]}`, "Rod Quest Waiting: Turn On Auto Boss For Boss Fish") end
-		if x[1] == "godslayer_rod_v2_inheritance" and (((d.Inventory or {}).Books or {}).ultimate_taiji_nine_palaces or 0) < 1 then return qw(f, `b{x[1]}`, "Rod Quest Waiting: No Ultimate Taiji Nine Palaces Hook Art Book") end
+		if x[1] == "diamond_dragon_rod" and not f.ab() then qw(f, `a{x[1]}`, "Rod Quest Waiting: Turn On Auto Boss For Boss Fish") end
+		if x[1] == "godslayer_rod_v2" and (((d.Inventory or {}).Books or {}).ultimate_taiji_nine_palaces or 0) < 1 then return qw(f, `b{x[1]}`, "Rod Quest Waiting: No Ultimate Taiji Nine Palaces Hook Art Book") end
 		q = x
 		if f.qx[q[1]] then return nil end
 	end
@@ -1849,7 +1904,8 @@ local function qp(f)
 	end
 	if not ul(q[2]) then return qw(f, `i{q[1]}`, `Rod Quest Waiting: Island Locked`) end
 	if q[7] and not (d.Rods and d.Rods[q[7]]) then return qw(f, `r{q[1]}`, `Rod Quest Waiting: No {q[7] == "legacy_rod" and "Legacy Rod" or "Crimson Bead Rod"}`) end
-	if q[1] == "taiji_hooking_art_v2" and (((d.Inventory or {}).Books or {}).taiji_hooking_art or 0) < 1 then return qw(f, `b{q[1]}`, "Rod Quest Waiting: No Taiji Hooking Art Book") end
+	local cfq = (md("Data", "Config", "QuestConfig").Data or {})[q[1]] or {}
+	if cfq.fishAny and cfq.fishAny.kind == "Boss" and not (f.ab() or f.rn()) then qw(f, `a{q[1]}`, "Quest Waiting: Turn On Auto Boss For Boss Fish") end
 	local cq = (d.Quest or {}).Current or {}
 	if q[12] and cq.Id == q[1] then
 		local pr = qe(q[1], cq.Progress)
@@ -2096,7 +2152,7 @@ local function uq(f, q)
 	if ci ~= "" and ci ~= q[1] then return nil end
 	local pr = ci == q[1] and qe(q[1], cq.Progress) or q[5] or qe(q[1], {})
 	if not qc(q, d, pr) then
-		if (q[1]:find("_inheritance$") or q[12]) and qc(q, d, setmetatable({RequiredCoin = 0, RequiredGem = 0, RequiredBooks = {}}, {__index = pr})) then
+		if (q[1]:find("_inheritance$") or q[1] == "godslayer_rod_v1" or q[1] == "diamond_dragon_rod" or q[1] == "golden_beast_rod" or q[1] == "godslayer_rod_v2" or q[12]) and qc(q, d, setmetatable({RequiredCoin = 0, RequiredGem = 0, RequiredBooks = {}}, {__index = pr})) then
 			local ms = {}
 			if (d.Coin or 0) < (pr.RequiredCoin or 0) then table.insert(ms, `{pr.RequiredCoin} Coins`) end
 			if (d.Gem or 0) < (pr.RequiredGem or 0) then table.insert(ms, `{pr.RequiredGem} Gems`) end
@@ -2192,6 +2248,7 @@ local function le()
 end
 
 local function lq(f)
+	if not ((md("Data", "Config", "QuestConfig").Data or {}).unlock_island_7) then return nil end
 	if not (ul("island_fossil") and not ul("island_lotus")) or f.qx.unlock_island_7 then return nil end
 	local d, ci = pd(), md("Shared", "getItemCount")
 	local cq = (d.Quest or {}).Current or {}
@@ -2419,10 +2476,12 @@ local function ss(f)
 	end
 	local rq = not bp and f.qa() and qp(f)
 	local rc = rq and rq[8] and ((pd().Quest or {}).Current or {}).Id or ""
-	rc = rq and (rc == rq[1] or rc == "" and rq[1]:find("_inheritance$")) and rq[8]
+	local cfr = rq and (md("Data", "Config", "QuestConfig").Data or {})[rq[1]] or {}
+	rc = rq and (rc == rq[1] or rc == "" and (rq[1]:find("_inheritance$") or rq[1] == "godslayer_rod_v1" or rq[1] == "diamond_dragon_rod" or rq[1] == "golden_beast_rod" or rq[1] == "godslayer_rod_v2" or cfr.namedFish)) and rq[8]
 	if rc == "*" then
 		local d3, ct3 = pd(), md("Data", "Catalog")
-		local p3, c3 = qe(rq[1], d3.Quest.Current.Progress), (md("Data", "Config", "QuestConfig").Data or {})[rq[1]] or {}
+		local cq3 = (d3.Quest or {}).Current or {}
+		local p3, c3 = qe(rq[1], cq3.Id == rq[1] and cq3.Progress or {}), (md("Data", "Config", "QuestConfig").Data or {})[rq[1]] or {}
 		rc = nil
 		for _, t in p3.Tr or {} do
 			local il = t.islandId
@@ -2435,6 +2494,23 @@ local function ss(f)
 		end
 		for _, x in c3.drops or {} do
 			if not rc and x.islandId and ul(x.islandId) and md("Shared", "getItemCount")(d3, x.itemId) < ((c3.items or {})[x.itemId] or 1) then rc = x.islandId end
+		end
+		-- cá chỉ định (namedFish): tìm đảo có loài cá đó nếu còn thiếu
+		for fid, need in c3.namedFish or {} do
+			if not rc then
+				local have, mw = 0, (c3.namedFishMinWeight or {})[fid] or 0
+				for _, x in (d3.Inventory or {}).Fishes or {} do
+					local w = x.weight or 0
+					if x.fishId == fid and (c3.namedFishStrictWeight and w > mw or not c3.namedFishStrictWeight and w >= mw) then have += 1 end
+				end
+				if have < need then
+					for _, x in ct3.Island.GetAll() do
+						for _, y in x.fishes or {} do
+							if not rc and y.fishId == fid and ul(x.id) then rc = x.id end
+						end
+					end
+				end
+			end
 		end
 	end
 	local da = not bp and f.dq() and (pd().DailyQuest or {}).Active
@@ -2568,7 +2644,7 @@ local function ss(f)
 	if bf then zx(`[Boss] Hooked {ze(s.id)} | HP {s.xh or "?"} / {s.xm or "?"}`) end
 	local zq, zk, zc = not bp and f.qa() and qp(f), ks, (pd().Quest or {}).Current or {}
 	local zp = qe(zc.Id, zc.Progress)
-	local zs = zq and zc.Id == zq[1] and (zq[1] == "zen_staff_rod" and fo and fo.rarity == "Legendary" and ic() == "island_fossil" and "taiji_hooking_art_v2" or zq[1] == "taiji_hooking_art_v2" and "taiji_hooking_art") or not bp and f.ya() and (zp.CurrentUsedSkill or 0) < (zp.CatchWithSkill or 1) and (zc.Id == "azure_dragon" and "one_hook_supreme" or zc.Id == "supreme_king" and fo and fo.rarity == "Legendary" and ic() == "island_fossil" and "rod_gate_20_percent")
+	local zs = zq and zc.Id == zq[1] and (zq[1] == "zen_staff_rod" and fo and fo.rarity == "Legendary" and ic() == "island_fossil" and "taiji_hooking_art_v2") or not bp and f.ya() and (zp.CurrentUsedSkill or 0) < (zp.CatchWithSkill or 1) and (zc.Id == "azure_dragon" and "one_hook_supreme" or zc.Id == "supreme_king" and fo and fo.rarity == "Legendary" and ic() == "island_fossil" and "rod_gate_20_percent")
 	local zr = zq or bp and f.qa() and qp(f)
 	if not zs and zr and zr[12] and zc.Id == zr[1] and fo then
 		local re2 = pd().RodEquip
@@ -5173,7 +5249,7 @@ end})
 gt:Toggle({Name = "Auto Boss", Flag = "ab"})
 
 do
-	local qq, qb, kz = {}, {qa = "Auto Rod Quest", ka = "Auto Skill Quest", au = "Auto Unlock Island", dq = "Auto Daily Quest", ya = "Auto Soul Quest", tk = "Auto Raid", rw = "Auto Rainbow Boss", fg = "Auto Rod Forge"}, {}
+	local qq, qb, kz = {}, {qa = "Auto Rod Quest", ka = "Auto Skill Quest", au = "Auto Newest Island", dq = "Auto Daily Quest", ya = "Auto Soul Quest", tk = "Auto Raid", rw = "Auto Rainbow Boss", fg = "Auto Rod Forge"}, {}
 	for _, q in qt do
 		if q[12] or q[13] then table.insert(kz, q[4]) end
 	end
@@ -5191,7 +5267,7 @@ do
 		end
 	end
 	gt:Section({Name = "Quest"})
-	qq.au = gt:Toggle({Name = "Auto Unlock Island", Flag = "au", Callback = qo("au")})
+	qq.au = gt:Toggle({Name = "Auto Newest Island", Flag = "au", Callback = qo("au")})
 	qq.dq = gt:Toggle({Name = "Auto Daily Quest", Flag = "dq", Callback = qo("dq")})
 	qq.rw = gt:Toggle({Name = "Auto Rainbow Boss", Flag = "rw", Callback = qo("rw")})
 	ge.__FmRwTg = qq.rw
@@ -5537,7 +5613,7 @@ local function zp()
 	return true
 end
 
-local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Forge Mode"] = "Chọn Kiểu Rèn", ["Auto Rod Forge"] = "Tự Động Rèn Cần", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Unlock Island"] = "Tự Động Mở Khóa Đảo", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Send Log To Developer"] = "Gửi Log Cho Admin", ["Describe The Problem"] = "Mô Tả Lỗi", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Forge Mode"] = "Chọn Kiểu Rèn", ["Auto Rod Forge"] = "Tự Động Rèn Cần", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Send Log To Developer"] = "Gửi Log Cho Admin", ["Describe The Problem"] = "Mô Tả Lỗi", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
@@ -5652,7 +5728,7 @@ end
 lgp()
 gr = true
 do
-	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Unlock Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"fm", "Forge Mode"}, {"fg", "Auto Rod Forge"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
+	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"fm", "Forge Mode"}, {"fg", "Auto Rod Forge"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
 	ge.__FmCw = zc
 	task.spawn(function()
 		local lv, nx = {}, 0
@@ -6087,7 +6163,7 @@ local function iq()
 			table.insert(ln, {`{iy[x[2]] or x[2]}: {ul(x[2]) and "Unlocked" or "Locked"}`, ul(x[2])})
 			ro("Coins", d.Coin or 0, xp2.RequiredCoin or 0)
 			ro("Gems", d.Gem or 0, xp2.RequiredGem or 0)
-			if x[1] == "godslayer_rod_v1_inheritance" then
+			if x[1] == "godslayer_rod_v1" then
 				ro("Lotus Fish With Chu Xin In Team", xa and xp2.CurrentFish or 0, xp2.RequiredFish or 100, not xa and "Counts only after accepting" or "The hub puts Chu Xin in the team")
 			end
 			for fi, w in xp2.RequiredWeights or {} do
@@ -6099,7 +6175,7 @@ local function iq()
 				for _ in ks do c += 1 end
 				ro(`{fa.rarity or fa.kind or "Any"} Fish{fa.minWeightExclusive and ` Over {nf(fa.minWeightExclusive)} kg` or ""}`, c, fa.count or 1, fa.kind == "Boss" and "Caught by Auto Boss" or nil)
 			end
-			for b, v in x[1] == "godslayer_rod_v2_inheritance" and xp2.RequiredBooks or {} do
+			for b, v in x[1] == "godslayer_rod_v2" and xp2.RequiredBooks or {} do
 				local sk2 = ct.Skill.GetById(b)
 				ro(`{sk2 and sk2.name or b} Book`, ((d.Inventory or {}).Books or {})[b] or 0, v)
 			end
