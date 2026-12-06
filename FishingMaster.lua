@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.9.0 (2026-12-06)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.9.0"
+-- Version: v1.13.0 (2026-12-07)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.13.0"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -48,7 +48,9 @@ do
 		if v ~= nil then rvCache[k] = v end
 		return v
 	end})
-	while lp:GetAttribute("IsLoaded") ~= true do lp:GetAttributeChangedSignal("IsLoaded"):Wait() end
+	local tl0 = os.clock()
+	while lp:GetAttribute("IsLoaded") ~= true and os.clock() - tl0 < 90 do task.wait(0.2) end
+	if lp:GetAttribute("IsLoaded") ~= true then warn("[FishingMaster] IsLoaded not set after 90s, continuing anyway") end
 	local t0 = os.clock()
 	repeat task.wait(0.1) until sh.started == true or os.clock() - t0 > 30
 end
@@ -121,9 +123,9 @@ end
 -- [Webhook] Discord webhook (do...end: không tốn biến local cấp cao nhất)
 do
 	local g = getgenv()
-	local H = {n = {fish = 0, rare = 0, boss = 0, err = 0, roll = 0, wd = 0}, gr = {}, q = {}, cd = {}, t0 = os.clock(), beat = os.clock()}
+	local H = {n = {fish = 0, rare = 0, boss = 0, err = 0, roll = 0, wd = 0}, gr = {}, ib = {}, q = {}, cd = {}, t0 = os.clock(), beat = os.clock()}
 	g.__FmHook = H
-	H.evs = {"Rare Catch", "Boss Caught", "Gacha", "Quest Done", "Watchdog", "Error", "Stopped", "Disconnected", "Summary", "Game Update", "Satchel Full", "Boss Limit"}
+	H.evs = {"Rare Catch", "Boss Caught", "Gacha", "Quest Done", "Watchdog", "Error", "Stopped", "Disconnected", "Summary", "Game Update", "Satchel Full", "Boss Limit", "Island Boss"}
 	H.rank = {Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythical = 6, Divine = 7, Huge = 8}
 	local js = game:GetService("HttpService")
 	local function on(ev)
@@ -227,7 +229,7 @@ do
 			end
 		end
 	end)
-	H.modes = {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"ib", "Island Boss"}, {"rw", "Rainbow Boss"}, {"tk", "Auto Raid"}, {"qa", "Rod Quest"}, {"ka", "Skill Quest"}, {"ya", "Soul Quest"}, {"dq", "Daily Quest"}, {"au", "Newest Island"}, {"as", "Auto Sell"}, {"ua", "Delete Unit"}, {"xa", "Delete Aura"}, {"gs", "Auto Roll"}, {"ma", "Skill Market"}, {"rb", "Buy Rod"}, {"ai", "Auto Island"}, {"zy", "Safe"}, {"hf", "Hidden Fishing"}}
+	H.modes = {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"ib", "Island Boss"}, {"hq", "Island Quest"}, {"rw", "Rainbow Boss"}, {"tk", "Auto Raid"}, {"qa", "Rod Quest"}, {"ka", "Skill Quest"}, {"ya", "Soul Quest"}, {"dq", "Daily Quest"}, {"au", "Newest Island"}, {"as", "Auto Sell"}, {"ua", "Delete Unit"}, {"xa", "Delete Aura"}, {"gs", "Auto Roll"}, {"ma", "Skill Market"}, {"rb", "Buy Rod"}, {"ai", "Auto Island"}, {"zy", "Safe"}, {"hf", "Hidden Fishing"}}
 	local function num(n)
 		local t = tostring(math.floor(tonumber(n) or 0))
 		local r
@@ -257,6 +259,12 @@ do
 			local parts = {}
 			for i = 1, math.min(#rs, 6) do parts[i] = `{rs[i][1]} {rs[i][2]}` end
 			if #parts > 0 then out ..= `\nGacha: {table.concat(parts, ", ")}` end
+		end
+		do
+			local ibp = {}
+			for isl, c in H.ib do table.insert(ibp, `{isl} {c}`) end
+			table.sort(ibp)
+			if #ibp > 0 then out ..= `\nIsland Boss Casts: {table.concat(ibp, ", ")}` end
 		end
 		if H.why then out ..= `\nLast stop: {H.why:sub(1, 120)} ({math.floor((now - H.whyAt) / 60)}m ago)` end
 		out ..= `\nUptime {math.floor(up / 3600)}h {math.floor(up % 3600 / 60)}m | Script {g.__FmVersion or "?"}`
@@ -1906,7 +1914,7 @@ local function wy(f, id, mp, h, o)
 	o.hb:Disconnect()
 	zx(`[Warp] {id} | Region Event {rg and "Yes" or "No"} | Set Spawn {ok and "Ok" or "Failed"} After {na} Tries | Result {rv.stName(lx)} | Dialogue {tostring(lx2)} | Spawn Island {(pd() or {}).SpawnIsland or "?"}`)
 	if f.st ~= "Running" then return nil end
-	if not ok then return nil, "Warp Failed: Spawn Not Set" end
+	if not ok then return nil, `Warp Failed: Spawn Not Set ({rv.stName(lx)})` end
 	if (pd() or {}).SpawnIsland ~= id then return nil, "Warp Failed: Spawn Island Unchanged" end
 	local bc, tk, d4 = md("Controllers", "BackpackController"), false, os.clock() + 10
 	while f.st == "Running" and os.clock() < d4 do
@@ -2151,6 +2159,7 @@ local function zh()
 	local ds = o[math.random(1, math.min(5, #o))]
 	zy.hp = os.clock()
 	zx(`[Safe] Teleporting To {ds:sub(1, 8)}`, true)
+	pcall(function() getgenv().__FmQueue() end)
 	local tk, e = pcall(tp.TeleportToPlaceInstance, tp, game.PlaceId, ds, lp)
 	if not tk then return nil, `Hop Failed: {e}` end
 	task.wait(15)
@@ -3180,7 +3189,36 @@ local function ss(f)
 		f.hm, f.rp = nil, false
 		return nil
 	end
-	if not bp then
+	-- Island Boss (v1.9.1): tính sớm và ưu tiên trên quest/daily/Newest Island/Farm Island; chỉ nhường boss thời tiết và Raid.
+	local ibi, ibb
+	if not bp and f.ib() then
+		local G = getgenv and getgenv() or _G
+		local okb, i1, i2, i3 = pcall(f.bi)
+		if okb then
+			ibi, ibb = i1, i2
+			if ibi then
+				G.__FmIBt = G.__FmIBt or {}
+				G.__FmIBt[ibb] = true
+				zv(f, "ib", `{ibi}{ibb}`, `[IslandBoss] Target {ibb} On {ibi} | Chance Per Catch {tostring(((md("Data", "Catalog", "Boss").IslandPools or {})[ibi] or {}).chance)} | Now On {ic() ~= "" and ic() or "Sea"}`)
+			elseif (i3 or 0) > 0 then
+				zv(f, "ib", "locked", `[IslandBoss] Waiting: {i3} Missing Boss On Locked Island, Back To Normal Farm`)
+			else
+				zv(f, "ib", "done", "[IslandBoss] Done: All Island Bosses Collected, Back To Normal Farm")
+				local names = {}
+				for id in G.__FmIBt or {} do table.insert(names, ze(id)) end
+				table.sort(names)
+				G.__FmIBt = nil
+				pcall(function()
+					local Hk = G.__FmHook
+					if Hk and #names > 0 then Hk.send("Island Boss", "Island Boss Done", `Collected: **{table.concat(names, ", ")}**\nAuto Island Boss turned off.`, 5763719, true, "ibd", 60) end
+				end)
+				if G.__FmIBT then pcall(function() G.__FmIBT:Set(false) end) end
+			end
+		else
+			zv(f, "ibe", tostring(i1), `[IslandBoss] Error: {i1}`)
+		end
+	end
+	if not bp and not ibi then
 		if f.au() and not lv then
 			local u, ue = lq(f)
 			if u or ue then return nil, ue end
@@ -3200,6 +3238,47 @@ local function ss(f)
 		if f.tk() then
 			local u, ue = f.rk()
 			if u or ue then return nil, ue end
+		end
+	end
+	-- Nhiệm vụ đảo Hard (v1.11.0): chạy sau các khối quest khác nên chúng được ưu tiên; chỉ nhận khi không có nhiệm vụ nào đang làm.
+	local hqi
+	do
+		local cid = ((pd().Quest or {}).Current or {}).Id or ""
+		if f.hqa and cid ~= f.hqa then
+			zx(`[HardQuest] Ended {f.hqa}`)
+			pcall(function() if getgenv().__FmHook then getgenv().__FmHook.quest("Island Quest", f.hqa) end end)
+			f.hqa = nil
+		end
+	end
+	if not bp and not ibi and f.hqf() then
+		local okh, qid, isl, npc, act = pcall(f.hs)
+		if not okh then
+			zv(f, "hqe", tostring(qid), `[HardQuest] Error: {qid}`)
+		elseif qid then
+			if act then
+				hqi, f.hqa = isl, qid
+				zv(f, "hq", qid, `[HardQuest] Active {qid} | Fish On {isl}`)
+			else
+				zx(`[HardQuest] Going To {npc} On {isl} For {qid} | From {ic() ~= "" and ic() or "Sea"}`)
+				local st, e = f.nv(isl, npc, "Island Quest", function()
+					local a, m2 = rv.QuestController:Accept(qid)
+					zx(`[HardQuest] Accept {qid}: {tostring(a)} {m2 or ""}`)
+					if a ~= true then
+						f.qx[qid] = true
+						f.nq = {Title = "Island Quest", Text = `Island Quest Refused: {m2 or "Accept Refused"}`}
+						return nil, false, m2
+					end
+					local dl = os.clock() + 3
+					repeat task.wait(0.2) until ((pd().Quest or {}).Current or {}).Id == qid or os.clock() > dl
+					local okq = ((pd().Quest or {}).Current or {}).Id == qid
+					if okq then f.nq = {Title = "Island Quest", Text = `Accepted {qid}`} end
+					return nil, okq, m2
+				end)
+				if f.st ~= "Running" then return nil end
+				if e then return nil, e end
+				if not st then f.hx = os.clock() + 60 end
+				return nil
+			end
 		end
 	end
 	local rq = not bp and f.qa() and qp(f)
@@ -3262,19 +3341,9 @@ local function ss(f)
 		local _, mi, _, nd = f.tq()
 		tm = nd and mi
 	end
-	local ibi, ibb
-	if not bp and f.ib() then
-		local okb, i1, i2 = pcall(f.bi)
-		if okb then
-			ibi, ibb = i1, i2
-			if ibi then zv(f, "ib", `{ibi}{ibb}`, `[IslandBoss] Target {ibb} On {ibi} | Chance Per Catch {tostring(((md("Data", "Catalog", "Boss").IslandPools or {})[ibi] or {}).chance)}`) end
-		else
-			zv(f, "ibe", tostring(i1), `[IslandBoss] Error: {i1}`)
-		end
-	end
-	local fi = not bp and (lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or nu or tm or nl or ibi or f.fi())
+	local fi = not bp and (ibi or lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or hqi or nu or tm or nl or f.fi())
 	if fi and ic() ~= fi then
-		zx(`[Fish] Go To {fi} For {lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or ibi and `Island Boss {ibb}` or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
+		zx(`[Fish] Go To {fi} For {ibi and `Island Boss {ibb}` or lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or hqi and "Island Quest Hard" or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
 		if not ul(fi) then return "Auto Fish Failed: Island Locked" end
 		local ok, e = ti(f, fi, f.bk())
 		if not ok then return nil, e end
@@ -3376,6 +3445,14 @@ local function ss(f)
 		zx(`{zl} | No Cast Ack`)
 		return nil, "No Cast Ack"
 	end
+	if ibi and ic() == ibi then
+		local Hk = (getgenv and getgenv() or _G).__FmHook
+		if Hk and Hk.ib then
+			local n = (Hk.ib[ibi] or 0) + 1
+			Hk.ib[ibi] = n
+			if n % 25 == 0 then zx(`[IslandBoss] Casts On {ibi}: {n} | Target {ibb}`) end
+		end
+	end
 	dl = os.clock() + 25
 	repeat task.wait() until s.fp or s.rl or s.cr or s.rr or f.st ~= "Running" or os.clock() > dl
 	if s.fp and not (s.rl or s.cr or s.rr) and f.st == "Running" then
@@ -3464,7 +3541,40 @@ local function ss(f)
 end
 
 local function rn(f)
-	local n = 0
+	local n, k = 0, 0
+	-- Hồi phục theo bậc khi lỗi mềm lặp lại (v1.12.0): bậc 2 hủy phiên câu, bậc 3 hồi sinh về spawn, bậc 4+ đi lại tới đảo câu. Bậc 3+ nghỉ 120s giữa các lần.
+	local function recover(st, why)
+		zx(`[Recover] Stage {st} | Last Failure: {why}`)
+		pcall(function()
+			local fcw = rv.FishingController
+			fcw.FishLootConfirm:Fire()
+			fcw.FishCancel:Fire()
+		end)
+		task.wait(1)
+		if st < 3 then return end
+		if os.clock() < (f.rcx or 0) then
+			zx(`[Recover] Stage {st} Skipped: Cooldown {math.ceil(f.rcx - os.clock())}s`)
+			return
+		end
+		f.rcx = os.clock() + 120
+		pcall(function()
+			local H = getgenv().__FmHook
+			if H and st >= 4 then H.send("Watchdog", "Auto Fish Stuck", `Soft failures keep repeating (stage {st}).\nLast: {tostring(why):sub(1, 200)}`, 15105570, false, "rec", 600) end
+		end)
+		if st == 3 then
+			local okb, r = pcall(function() return md("Controllers", "BackpackController").TeleportToSpawn:Fire() end)
+			zx(`[Recover] Respawn: {tostring(okb and r)}`)
+			local dl = os.clock() + 8
+			repeat task.wait(0.3) until (lc() and ic() ~= "") or os.clock() > dl or f.st ~= "Running"
+		else
+			local isl = f.fi() or (pd() or {}).SpawnIsland or ic()
+			if isl and isl ~= "" and ul(isl) then
+				local ok, e = ti(f, isl, f.bk())
+				zx(`[Recover] Travel {isl}: {ok and "Ok" or e or "Stopped"}`)
+			end
+		end
+		f.rp = true
+	end
 	while f.st == "Running" do
 		if f.fq then
 			f.st = "Stopped"
@@ -3493,9 +3603,12 @@ local function rn(f)
 		end
 		if sf then zx(`[Fish] Soft Failure: {sf}`) end
 		n = sf and n + 1 or 0
+		if not sf and not hd then k = 0 end
 		if n >= 5 then
 			n, f.rp, f.nq = 0, true, {Title = "Auto Fish", Text = `Auto Fish Retry: {sf}`}
+			k += 1
 			if cj then cj:Stop() end
+			if k >= 2 then recover(math.min(k, 4), sf) end
 			task.wait(1)
 		elseif sf then
 			task.wait(1)
@@ -4478,15 +4591,43 @@ local function fs()
 	function f.bi()
 		local cf = md("Data", "Catalog", "Boss")
 		local seen = pd().DiscoveredFish or {}
-		local bi, bb
+		local bi, bb, lk = nil, nil, 0
 		for isl, e in cf.IslandPools or {} do
 			for _, x in (type(e) == "table" and e.id) and {e} or (type(e) == "table" and e or {}) do
-				if type(x) == "table" and type(x.id) == "string" and not seen[x.id] and not (cf.OverseasBosses or {})[x.id] and x.id ~= "celestial_rainbow" and ul(isl) then
+				if type(x) == "table" and type(x.id) == "string" and not seen[x.id] and not (cf.OverseasBosses or {})[x.id] and x.id ~= "celestial_rainbow" and not ul(isl) then
+					lk += 1
+					zv(f, "ibl" .. isl, "locked", `[IslandBoss] Skip {x.id}: Island {isl} Locked`)
+				elseif type(x) == "table" and type(x.id) == "string" and not seen[x.id] and not (cf.OverseasBosses or {})[x.id] and x.id ~= "celestial_rainbow" then
 					if not bi or isl == ic() or (bi ~= ic() and isl < bi) then bi, bb = isl, x.id end
 				end
 			end
 		end
-		return bi, bb
+		return bi, bb, lk
+	end
+	function f.hqf() return L.Flags.hq == true end
+	-- Nhiệm vụ đảo Hard (questType island_quests, id *_hard, autoComplete: tự trả thưởng ở lần câu cuối).
+	-- Trả về: id, đảo câu, npcId, đang-nhận(bool). nil nếu đang có nhiệm vụ khác / không có nhiệm vụ hợp lệ.
+	function f.hs()
+		if os.clock() < (f.hx or 0) then return nil end
+		local d = pd()
+		local cur = ((d.Quest or {}).Current or {}).Id or ""
+		local data = md("Data", "Config", "QuestConfig").Data or {}
+		local function hard(id, c) return type(c) == "table" and c.questType == "island_quests" and tostring(id):find("_hard$") ~= nil end
+		if cur ~= "" then
+			local c = data[cur]
+			if hard(cur, c) then return cur, c.npcIsland, c.npcId, true end
+			return nil
+		end
+		local fi = f.fi()
+		local bq, bc, bsc
+		for id, c in data do
+			if hard(id, c) and not f.qx[id] and type(c.npcIsland) == "string" and ul(c.npcIsland) then
+				local sc = c.npcIsland == fi and math.huge or ((c.reward or {}).coin or 0)
+				if not bq or sc > bsc or (sc == bsc and id < bq) then bq, bc, bsc = id, c, sc end
+			end
+		end
+		if bq then return bq, bc.npcIsland, bc.npcId, false end
+		return nil
 	end
 	function f.hf() return L.Flags.hf == true end
 	function f.dq() return L.Flags.dq == true end
@@ -5701,7 +5842,8 @@ ft = gt:Toggle({Name = "Auto Fish", Flag = "af", Callback = function(v)
 	end
 end})
 gt:Toggle({Name = "Auto Boss", Flag = "ab"})
-gt:Toggle({Name = "Auto Island Boss", Flag = "ib"})
+ge.__FmIBT = gt:Toggle({Name = "Auto Island Boss", Flag = "ib"})
+gt:Toggle({Name = "Auto Island Quest (Hard)", Flag = "hq"})
 
 do
 	local qq, qb, kz = {}, {qa = "Auto Rod Quest", ka = "Auto Skill Quest", au = "Auto Newest Island", dq = "Auto Daily Quest", ya = "Auto Soul Quest", tk = "Auto Raid", rw = "Auto Rainbow Boss"}, {}
@@ -6072,7 +6214,7 @@ local function zp()
 	return true
 end
 
-local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
@@ -6096,6 +6238,44 @@ ts:Toggle({Name = "Safe", Flag = "zy", Callback = function(v) zy.on = v == true 
 ts:Toggle({Name = "Instant Teleport", Default = true, Flag = "wb", Callback = function(v) wb = v == true end})
 ts:Toggle({Name = "Hidden Fishing", Flag = "hf"})
 ts:Toggle({Name = "Auto Gear", Default = true, Flag = "ag"})
+ts:Toggle({Name = "Reload Script After Rejoin", Default = true, Flag = "rl"})
+ts:TextBox({Name = "Reload Script File Or URL", Placeholder = "FishingMaster.lua", Flag = "rj"})
+-- Nạp lại script sau khi rejoin / hop server (v1.13.0): dùng queue_on_teleport (executor không cần autoexec).
+-- Nguồn: ô "Reload Script File Or URL" (mặc định FishingMaster.lua trong thư mục workspace của executor). Gọi qua getgenv().__FmQueue().
+ge.__FmQueue = function()
+	if ge.__FmQd then return true end
+	if L.Flags.rl == false then return nil, "Reload Off" end
+	local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+	if type(q) ~= "function" then
+		zx("[Rejoin] No queue_on_teleport, Script Will Not Reload")
+		return nil, "No queue_on_teleport"
+	end
+	local src = tostring(L.Flags.rj or "")
+	src = (src:gsub("^%s+", ""):gsub("%s+$", ""))
+	if src == "" then src = "FishingMaster.lua" end
+	local isUrl = src:find("^https?://") ~= nil
+	if not isUrl and not (isfile and isfile(src)) then
+		zx(`[Rejoin] Reload Source Missing: {src}`)
+		return nil, "Reload Source Missing"
+	end
+	local code = `repeat task.wait() until game:IsLoaded()\ntask.wait(3)\nlocal p = {string.format("%q", src)}\nlocal ok, s = pcall(readfile, p)\nif not ok and p:find("^https?://") then ok, s = pcall(function() return game:HttpGet(p) end) end\nif ok and type(s) == "string" then local f = loadstring(s) if f then f() end end`
+	local ok, e = pcall(q, code)
+	if not ok then
+		zx(`[Rejoin] Queue Failed: {e}`)
+		return nil, "Queue Failed"
+	end
+	ge.__FmQd = true
+	zx(`[Rejoin] Reload Queued: {isUrl and "URL" or src}`)
+	return true
+end
+task.spawn(function()
+	task.wait(6)
+	local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+	local src = tostring(L.Flags.rj or "")
+	if src == "" then src = "FishingMaster.lua" end
+	local good = type(q) == "function" and (src:find("^https?://") ~= nil or (isfile and isfile(src)))
+	zx(`[Rejoin] Reload Check: queue_on_teleport {type(q) == "function" and "Yes" or "No"} | Source {src} {good and "Ok" or "Missing"}`)
+end)
 local jr = false
 pcall(function() ge.__FmJ:Disconnect() end)
 local gv = game:GetService("GuiService") :: any
@@ -6114,6 +6294,7 @@ ge.__FmJ = gv.ErrorMessageChanged:Connect(function(m)
 	end
 	zx(`[Rejoin] Kicked ({cv}): {m}`, true)
 	task.spawn(function()
+		pcall(ge.__FmQueue)
 		local tp = game:GetService("TeleportService")
 		while true do
 			pcall(tp.Teleport, tp, game.PlaceId, lp)
@@ -6234,19 +6415,28 @@ do
 		local RS = game:GetService("ReplicatedStorage")
 		local mods = {{"Controllers", "BackpackController"}, {"Data", "Catalog"}, {"Data", "Catalog", "Boss"}, {"Data", "Catalog", "Car"}, {"Data", "Catalog", "Event"}, {"Data", "Catalog", "Fish"}, {"Data", "Config", "AuraGachaConfig"}, {"Data", "Config", "CrateConfig"}, {"Data", "Config", "EntitlementConfig"}, {"Data", "Config", "IslandConfig"}, {"Data", "Config", "QuestConfig"}, {"Data", "Config", "RaidConfig"}, {"Data", "Config", "RodAnimationConfig"}, {"Data", "Config", "RodShopConfig"}, {"Data", "Config", "SkillMarketConfig"}, {"Data", "Config", "SuperBossConfig"}, {"Data", "Enums", "RaidEnums"}, {"Data", "Packets", "DailyQuestPackets"}, {"Data", "Packets", "FastTravelPackets"}, {"Data", "Packets", "RaidPackets"}, {"Data", "Packets", "SpawnPackets"}, {"Data", "Packets", "SuperBossPackets"}, {"Shared", "Lib", "DailyQuestUtil"}, {"Shared", "Lib", "DailyRewardUtil"}, {"Shared", "Lib", "FishStorageRules"}, {"Shared", "Lib", "QuestFishRules"}, {"Shared", "Lib", "SpawnPointDialogue"}, {"Shared", "Lib", "getRequiredExp_Level"}, {"Shared", "Lib", "questRules"}, {"Shared", "Lib", "raidWindow"}, {"Shared", "Units", "UnitCore"}, {"Shared", "getItemCount"}, {"Stardust"}, {"Utils", "skillBookAvailability"}}
 		local ctl = {"AuraGachaController", "BossRegionController", "CrateGachaController", "EquipmentsController", "FishingController", "FishingRodShopController", "HeldToolController", "IslandRegionController", "LoadingController", "NotificationController", "PlayerDataV2Controller", "QuestController", "RaidController", "RodController", "SellController", "SettingsController", "SkillGachaController", "SkillMarketController", "Swimming", "UnitController", "UnitGachaController"}
-		local miss = {}
-		for _, p in mods do
-			local x = RS
-			for _, n in p do
-				x = x and x:FindFirstChild(n)
+		local function scan()
+			local ms = {}
+			for _, p in mods do
+				local x = RS
+				for _, n in p do
+					x = x and x:FindFirstChild(n)
+				end
+				if not x then table.insert(ms, table.concat(p, "/")) end
 			end
-			if not x then table.insert(miss, table.concat(p, "/")) end
+			for _, n in ctl do
+				local ok, v = pcall(function() return rv[n] end)
+				if not ok or v == nil then table.insert(ms, `rv.{n}`) end
+			end
+			table.sort(ms)
+			return ms
 		end
-		for _, n in ctl do
-			local ok, v = pcall(function() return rv[n] end)
-			if not ok or v == nil then table.insert(miss, `rv.{n}`) end
+		local miss = scan()
+		if #miss > 0 then
+			-- controller có thể chưa tải kịp sau 10s: kiểm tra lại một lần trước khi báo thiếu
+			task.wait(25)
+			miss = scan()
 		end
-		table.sort(miss)
 		local sig = table.concat(miss, ", ")
 		if #miss == 0 then
 			zx(`[Compat] Startup Check: OK | {#mods} Modules | {#ctl} Controllers`)
@@ -6267,7 +6457,7 @@ end
 lgp()
 gr = true
 do
-	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"ib", "Auto Island Boss"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
+	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"ib", "Auto Island Boss"}, {"hq", "Auto Island Quest (Hard)"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
 	ge.__FmCw = zc
 	task.spawn(function()
 		local lv, nx = {}, 0
