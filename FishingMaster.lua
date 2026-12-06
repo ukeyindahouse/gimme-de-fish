@@ -448,6 +448,7 @@ local function mo(p, s, fk)
 	return j
 end
 
+local L -- khai báo trước: bo() (dòng ~1664) dùng L.Flags trước khi thư viện UI được tạo
 local ap, hv, aq, xf
 
 local function gf(f, p, fk)
@@ -1219,7 +1220,8 @@ end
 local wb = true
 
 local function wx(f, id)
-	if not wb or not ul(id) or os.clock() < (f.wbc or 0) then return nil end
+	if not wb or not ul(id) then return nil end
+	if os.clock() < (f.wbc or 0) then return nil, `Warp Paused {math.ceil(f.wbc - os.clock())}s` end
 	-- Trước khi dịch chuyển: xác nhận loot và huỷ phiên câu (giống bước ngồi thuyền), tránh server từ chối vì đang trong phiên câu
 	pcall(function()
 		local fcw = rv.FishingController
@@ -1241,18 +1243,19 @@ local function wx(f, id)
 		end)
 		local d2 = os.clock() + 5
 		repeat task.wait(0.1) until fin or os.clock() > d2 or f.st ~= "Running"
-		local d3 = os.clock() + (type(st) == "number" and 3 or 8)
+		local d3 = os.clock() + (type(st) == "number" and 10 or 8)
 		repeat task.wait(0.2) until ic() == id or os.clock() > d3 or f.st ~= "Running"
 		arrived = ic() == id
 		zx(`[Warp] Fast Travel {id} | Status {rv.stName(st)} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"}`)
 		if arrived then
 			task.wait(1.5)
 			wc(false, true)
+			f.ftc, f.wbc, f.wbn = 0, 0, 0
 			zx(`[Warp] {id}: Arrived (Fast Travel)`)
 			return true
 		end
-		f.ftc = os.clock() + 120
-		zx("[Warp] Fast Travel Failed, Using Spawn Warp, Fast Travel Paused 2 Min")
+		f.ftc = os.clock() + 20
+		zx("[Warp] Fast Travel Failed, Using Spawn Warp, Fast Travel Paused 20 s")
 		wc(false, false)
 		if f.st ~= "Running" then return nil end
 	end
@@ -1279,14 +1282,16 @@ local function wx(f, id)
 		if ok or f.st ~= "Running" then break end
 		wtries += 1
 		if wtries >= 2 then
-			f.wbc = os.clock() + 120
-			zx(`[Warp] {id}: {e or "Warp Failed"}, Giving Up, Warp Paused 2 Min`)
+			f.wbn = (f.wbn or 0) + 1
+			f.wbc = os.clock() + math.min(15 * f.wbn, 90)
+			zx(`[Warp] {id}: {e or "Warp Failed"}, Giving Up, Warp Paused {math.floor(f.wbc - os.clock())} s`)
 			break
 		end
 		zx(`[Warp] {id}: {e or "Warp Failed"}, Retrying`)
 		task.wait(1)
 	end
 	wc(false, ok)
+	if ok then f.wbn, f.wbc = 0, 0 end
 	zx(`[Warp] {id}: {ok and "Arrived" or e or "Stopped"}`)
 	return ok, e
 end
@@ -2783,7 +2788,7 @@ local function rn(f)
 	end
 end
 
-local L = (function()
+L = (function()
 local ps, uis, tws, gs, hs = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("TweenService"), game:GetService("GuiService"), game:GetService("HttpService")
 local ge = getgenv and getgenv() or _G
 local c = {bg = Color3.fromRGB(37, 37, 34), cd = Color3.fromRGB(47, 47, 43), hv = Color3.fromRGB(58, 58, 54), pr = Color3.fromRGB(68, 68, 63), tx = Color3.fromRGB(244, 240, 232), dm = Color3.fromRGB(168, 164, 156), ac = Color3.fromRGB(76, 194, 255), er = Color3.fromRGB(214, 106, 94)}
