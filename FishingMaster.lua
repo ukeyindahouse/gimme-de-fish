@@ -1,8 +1,28 @@
--- Userkey The Scripter | Fishing Master
--- Version: v1.5.2 (2026-12-02)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.5.2"
+-- Fishing Master | Userkey The Scripter
+-- Version: v1.7.0 (2026-12-06)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.7.0"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
+
+-- Chuyển dữ liệu cũ: sao chép (không xóa) Avenoric/* sang Ukoric/*, bỏ qua file đã có
+pcall(function()
+	if not (isfolder and listfiles and readfile and writefile and makefolder and isfile) then return end
+	local function cp(a, b)
+		if not isfolder(a) then return end
+		if not isfolder(b) then makefolder(b) end
+		for _, q in listfiles(a) do
+			local n = (tostring(q):gsub("\\", "/")):match("([^/]+)/?$")
+			if n then
+				if isfolder(a .. "/" .. n) then
+					cp(a .. "/" .. n, b .. "/" .. n)
+				elseif not isfile(b .. "/" .. n) then
+					writefile(b .. "/" .. n, readfile(a .. "/" .. n))
+				end
+			end
+		end
+	end
+	cp("Avenoric", "Ukoric")
+end)
 
 local ps = game:GetService("Players")
 repeat task.wait() until ps.LocalPlayer
@@ -38,7 +58,7 @@ local qk = {Right = "D", Left = "A", Up = "W", Down = "S"}
 local function pd() return rv.PlayerDataV2Controller:Fetch() end
 
 local function zx(t, nw)
-	local fp, g = `Avenoric/Configs/FishingMaster/{lp.Name}_Log.txt`, getgenv().__FmLq
+	local fp, g = `Ukoric/Configs/FishingMaster/{lp.Name}_Log.txt`, getgenv().__FmLq
 	if not g then
 		g = {pq = {}, dt = false}
 		getgenv().__FmLq = g
@@ -63,7 +83,7 @@ local function zx(t, nw)
 		end
 		local s = table.concat(b, "\n") .. "\n"
 		local ok = pcall(function()
-			for _, x in {"Avenoric", "Avenoric/Configs", "Avenoric/Configs/FishingMaster"} do
+			for _, x in {"Ukoric", "Ukoric/Configs", "Ukoric/Configs/FishingMaster"} do
 				if not isfolder(x) then makefolder(x) end
 			end
 			if appendfile and isfile(fp) then appendfile(fp, s) else writefile(fp, (isfile(fp) and readfile(fp) or "") .. s) end
@@ -81,16 +101,33 @@ local function zx(t, nw)
 	task.delay(2, wr)
 end
 
+-- [Log] Cắt bớt log cũ khi file quá lớn (mỗi bản ghi là một dòng nên cắt ở đầu dòng; do...end: không tốn local cấp cao nhất)
+do
+	local ok, n = pcall(function()
+		local fp = `Ukoric/Configs/FishingMaster/{lp.Name}_Log.txt`
+		if not (isfile and readfile and writefile and isfile(fp)) then return nil end
+		local raw = readfile(fp)
+		local LIMIT, KEEP = 2000000, 1000000
+		if #raw <= LIMIT then return nil end
+		local tail = raw:sub(-KEEP)
+		local nl = tail:find("\n", 1, true)
+		if nl then tail = tail:sub(nl + 1) end
+		writefile(fp, tail)
+		return #raw - #tail
+	end)
+	if ok and n then zx(`[Log] Trimmed {math.floor(n / 1024)} KB Of Old Entries`) end
+end
+
 -- [Webhook] Discord webhook (do...end: không tốn biến local cấp cao nhất)
 do
 	local g = getgenv()
-	local H = {n = {fish = 0, rare = 0, boss = 0, err = 0}, q = {}, cd = {}, t0 = os.clock()}
+	local H = {n = {fish = 0, rare = 0, boss = 0, err = 0, roll = 0, wd = 0}, q = {}, cd = {}, t0 = os.clock(), beat = os.clock()}
 	g.__FmHook = H
-	H.evs = {"Rare Catch", "Boss Caught", "Error", "Stopped", "Disconnected", "Summary"}
+	H.evs = {"Rare Catch", "Boss Caught", "Gacha", "Quest Done", "Watchdog", "Error", "Stopped", "Disconnected", "Summary", "Game Update", "Satchel Full"}
 	H.rank = {Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythical = 6, Divine = 7, Huge = 8}
 	local js = game:GetService("HttpService")
 	local function on(ev)
-		local e = H.F and H.F.he
+		local e = H.F and H.F.hv
 		return type(e) == "table" and table.find(e, ev) ~= nil
 	end
 	function H.post(title, desc, color, ping)
@@ -106,7 +143,7 @@ do
 			username = "FishingMaster",
 			content = pid and `<@{pid}>` or nil,
 			allowed_mentions = {parse = {}, users = pid and {pid} or {}},
-			embeds = {{title = title, description = tostring(desc):sub(1, 1800), color = color or 3447003, footer = {text = `{lp.Name} | {game.JobId:sub(1, 8)}`}, timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")}},
+			embeds = {{title = title, description = tostring(desc):sub(1, 1800), color = color or 3447003, footer = {text = `{lp.Name} | {g.__FmVersion or "?"} | {game.JobId:sub(1, 8)}`}, timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")}},
 		})
 		local ok, r = pcall(rq, {Url = u, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = body})
 		if not ok then return false, tostring(r):sub(1, 80) end
@@ -137,11 +174,29 @@ do
 			H.send("Rare Catch", `{rar} Catch`, `**{name}**\nIsland: {where}`, 15844367, true)
 		end
 	end
+	function H.gacha(nm, k, t)
+		H.n.roll += k
+		local hits = {}
+		for _, x in t do
+			local rar = tostring(x):match("%(([%w ]+)%)$")
+			if rar and (H.rank[rar] or 0) >= (H.rank[H.F and H.F.hr or "Legendary"] or 5) then table.insert(hits, x) end
+		end
+		if #hits > 0 then
+			H.send("Gacha", `Gacha: {nm}`, `{table.concat(hits, "\n")}\nRolls this session: {H.n.roll}`, 10181046, true)
+		end
+	end
+	function H.quest(title, detail)
+		H.send("Quest Done", `Quest Done: {title}`, tostring(detail), 5763719)
+	end
 	function H.log(m)
+		local p7 = m:sub(1, 7)
+		if p7 ~= "[State]" and p7 ~= "[Config" and p7 ~= "[Webhoo" then H.beat = os.clock() end
 		if m:sub(1, 1) ~= "[" then return end
 		if m:sub(1, 7) == "[Error]" then
 			H.n.err += 1
 			H.send("Error", "Script Error", m, 15548997, false, `err{m:sub(8, 60)}`, 600)
+		elseif m:sub(1, 22) == "[Compat] Event Missing" then
+			H.send("Game Update", "Game Update Suspected", `{m}\nThe game may have renamed an event. Check the log and update the script.`, 15105570, true, `cm{m:sub(24, 70)}`, 3600)
 		elseif m:sub(1, 12) == "[Fish] Stop:" then
 			H.send("Stopped", "Auto Fish Stopped", m, 16753920, true, "stop", 300)
 		elseif m:sub(1, 15) == "[Rejoin] Kicked" and on("Disconnected") then
@@ -168,22 +223,482 @@ do
 			end
 		end
 	end)
+	H.modes = {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"rw", "Rainbow Boss"}, {"tk", "Auto Raid"}, {"qa", "Rod Quest"}, {"ka", "Skill Quest"}, {"ya", "Soul Quest"}, {"dq", "Daily Quest"}, {"au", "Newest Island"}, {"as", "Auto Sell"}, {"ua", "Delete Unit"}, {"xa", "Delete Aura"}, {"gs", "Auto Roll"}, {"ma", "Skill Market"}, {"rb", "Buy Rod"}, {"ai", "Auto Island"}, {"zy", "Safe"}, {"hf", "Hidden Fishing"}}
+	local function num(n)
+		local t = tostring(math.floor(tonumber(n) or 0))
+		local r
+		repeat
+			t, r = t:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+		until r == 0
+		return t
+	end
+	function H.status()
+		local d = pd() or {}
+		local on2 = {}
+		for _, m in H.modes do
+			if H.F and H.F[m[1]] == true then table.insert(on2, m[2]) end
+		end
+		local up = os.clock() - H.t0
+		return `Coin **{num(d.Coin)}**\nGem **{num(d.Gem)}**\nModes: {#on2 > 0 and table.concat(on2, ", ") or "None"}\nCaught {H.n.fish} | Rare+ {H.n.rare} | Boss {H.n.boss} | Rolls {H.n.roll} | Errors {H.n.err} | Watchdog {H.n.wd}\nUptime {math.floor(up / 3600)}h {math.floor(up % 3600 / 60)}m | Script {g.__FmVersion or "?"}`
+	end
 	task.spawn(function()
 		local nx
 		while g.__FmHook == H do
 			task.wait(10)
-			local mn = tonumber(H.F and H.F.hm) or 0
+			local mn = H.F and tonumber(H.F.hm)
+			if H.F and mn == nil then mn = 60 end
+			mn = mn or 0
 			if mn <= 0 then
 				nx = nil
 			elseif not nx then
 				nx = os.clock() + math.max(mn, 5) * 60
 			elseif os.clock() >= nx then
 				nx = os.clock() + math.max(mn, 5) * 60
-				local up = os.clock() - H.t0
-				H.send("Summary", "Session Summary", `Uptime {math.floor(up / 3600)}h {math.floor(up % 3600 / 60)}m\nCaught {H.n.fish} | Rare+ {H.n.rare} | Boss {H.n.boss} | Errors {H.n.err}`, 3447003)
+				local ok, t = pcall(H.status)
+				H.send("Summary", "Status", ok and t or `Status Error: {t}`, 3447003)
 			end
 		end
 	end)
+end
+
+-- [CheckLog] Phân tích log ngay trong script và gửi báo cáo qua webhook.
+-- Phần phân tích là bản sao của CheckLog.lua (mục 2-4): sửa một nơi thì phải sửa cả nơi kia. do...end: không tốn local cấp cao nhất.
+do
+	local H = getgenv().__FmHook
+	H.startTs = os.date("%Y-%m-%d %H:%M:%S")
+
+	-- Trả về báo cáo (chuỗi) và số bản ghi; since = chuỗi thời gian "YYYY-MM-DD HH:MM:SS", chỉ lấy bản ghi mới hơn mốc này
+	function H.report(since)
+		zx("[CheckLog] Report Requested", true)
+		local GAP, MAX_ENTRIES = 120, 30000
+		local okr, raw = pcall(readfile, `Ukoric/Configs/FishingMaster/{lp.Name}_Log.txt`)
+		if not okr or type(raw) ~= "string" then return nil, "Cannot Read Log" end
+		local entries, skip, lines = {}, false, 0
+		for line in raw:gmatch("[^\r\n]+") do
+			lines += 1
+			if lines % 4000 == 0 then task.wait() end
+			local ts, msg = line:match("^(%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d) | (.*)$")
+			if ts then
+				skip = since ~= nil and ts <= since
+				if not skip then
+					local base, cnt = msg:match("^(.-) x(%d+)$")
+					local n = 1
+					if base then
+						msg, n = base, tonumber(cnt) or 1
+					end
+					entries[#entries + 1] = {ts = ts, msg = msg, n = n}
+				end
+			elseif not skip and #entries > 0 then
+				entries[#entries].msg = entries[#entries].msg .. " <- " .. line
+			end
+		end
+		if #entries > MAX_ENTRIES then
+			local t = {}
+			for i = #entries - MAX_ENTRIES + 1, #entries do
+				t[#t + 1] = entries[i]
+			end
+			entries = t
+		end
+		if #entries == 0 then return nil, "Log Empty" end
+
+		-- 2. Tiện ích
+		local function bump(t, k, n)
+			t[k] = (t[k] or 0) + (n or 1)
+		end
+
+		local function top(t, limit)
+			local arr = {}
+			for k, v in t do
+				arr[#arr + 1] = {k, v}
+			end
+			table.sort(arr, function(a, b)
+				if a[2] ~= b[2] then
+					return a[2] > b[2]
+				end
+				return a[1] < b[1]
+			end)
+			local out = {}
+			for i = 1, math.min(#arr, limit) do
+				out[i] = "  " .. arr[i][2] .. " x " .. arr[i][1]
+			end
+			return out
+		end
+
+		local function isEmpty(t)
+			return next(t) == nil
+		end
+
+		local function toSec(ts)
+			local y, mo, d, h, mi, s = ts:match("(%d+)%-(%d+)%-(%d+) (%d+):(%d+):(%d+)")
+			if not y then
+				return 0
+			end
+			return os.time({year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = tonumber(s)})
+		end
+
+		local function fields(msg)
+			local f, pos = {}, 1
+			while true do
+				local a, b = msg:find(" | ", pos, true)
+				if not a then
+					f[#f + 1] = msg:sub(pos)
+					break
+				end
+				f[#f + 1] = msg:sub(pos, a - 1)
+				pos = b + 1
+			end
+			return f
+		end
+
+		-- 3. Phân tích
+		local errors, errorOrder = {}, {}
+		local soft, stops, resets, casts = {}, {}, {}, {}
+		local fast, warpFail, sailReason, sailFail = {}, {}, {}, {}
+		local bossSkip, bossMisc, compat = {}, {}, {}
+		local dists = {}
+		local fastFailed, givingUp, safe = 0, 0, 0
+		local versions, verOrder, curVer = {}, {}, "?"
+		local startupOk, startupMiss, placeChanges, webhookFail, watchdog, trimmed = 0, {}, {}, {}, 0, 0
+		local bossKeys = {"Too Far From Spot", "Fight Ended Without Catch", "Region On A Locked Island", "Trip Error", "Going Home Failed"}
+
+		for ei, e in entries do
+			if ei % 4000 == 0 then
+				task.wait()
+			end
+			local msg, n = e.msg, e.n
+			local sv = msg:match("^%[Script%] Fishing Master (v[%w%.%-]+)")
+			if sv then
+				curVer = sv
+			end
+			local vr = versions[curVer]
+			if not vr then
+				vr = {first = e.ts, last = e.ts, runs = 0, errs = 0}
+				versions[curVer] = vr
+				verOrder[#verOrder + 1] = curVer
+			end
+			vr.last = e.ts
+			if sv then
+				vr.runs += 1
+			end
+			if msg:sub(1, 7) == "[Error]" then
+				local key = msg:sub(1, 200)
+				local d = errors[key]
+				if not d then
+					d = {n = 0, first = e.ts, last = e.ts, msg = msg, byVer = {}}
+					errors[key] = d
+					errorOrder[#errorOrder + 1] = d
+				end
+				d.n += n
+				d.last = e.ts
+				d.byVer[curVer] = (d.byVer[curVer] or 0) + n
+				vr.errs += n
+			else
+				local s = msg:match("Soft Failure: (.+)")
+				if s then
+					bump(soft, s:sub(1, 90), n)
+				end
+				local st = msg:match("%[Fish%] Stop: (.+)")
+				if st then
+					bump(stops, st:sub(1, 90), n)
+				end
+				for r in msg:gmatch("Reset (%w+)") do
+					bump(resets, r, n)
+				end
+				if msg:find(" | Bite ", 1, true) then
+					local f = fields(msg)
+					for i, part in ipairs(f) do
+						if part:sub(1, 5) == "Bite " and f[i + 1] then
+							local tag = msg:sub(1, 6) == "[Boss]" and "Boss" or "Fish"
+							local outcome = f[i + 1]:match("^(Reset %w+)") or f[i + 1]
+							bump(casts, tag .. ": " .. outcome, n)
+							if msg:find("Reset TooFar", 1, true) then
+								local d = msg:match("Dist (%d+)")
+								if d then
+									dists[#dists + 1] = tonumber(d)
+								end
+							end
+							break
+						end
+					end
+				end
+				local _, fs, ar = msg:match("%[Warp%] Fast Travel (%S+) | Status (%S+) | Arrived (%a+)")
+				if fs then
+					bump(fast, "Status " .. fs .. " / Arrived " .. ar, n)
+				end
+				if msg:find("Fast Travel Failed", 1, true) then
+					fastFailed += n
+				end
+				if msg:find("Giving Up, Warp Paused", 1, true) then
+					givingUp += n
+				end
+				local wf = msg:match("%[Warp%] %S+: (Warp Failed[^,]*)")
+				if wf then
+					bump(warpFail, wf, n)
+				end
+				local sr = msg:match("%[Travel%] Sail .-| Warp: (.+)")
+				if sr then
+					bump(sailReason, sr:sub(1, 80), n)
+				elseif msg:sub(1, 14) == "[Travel] Sail " and not msg:find("Failed", 1, true) and not msg:find("Arrived", 1, true) then
+					bump(sailReason, "(không ghi lý do warp)", n)
+				end
+				local sf = msg:match("%[Travel%] Sail To %S+ Failed: (.+)")
+				if sf then
+					bump(sailFail, sf:sub(1, 80), n)
+				end
+				local bs = msg:match("%[Boss%] Skip: (.+)")
+				if bs then
+					bump(bossSkip, (bs:gsub("%d+", "N")):sub(1, 80), n)
+				end
+				for _, k in bossKeys do
+					if msg:find(k, 1, true) then
+						bump(bossMisc, k, n)
+					end
+				end
+				local cm = msg:match("%[Compat%] Event Missing: (%w+)")
+				if cm then
+					bump(compat, cm, n)
+				end
+				if msg:find("[Compat] Startup Check: OK", 1, true) then
+					startupOk += n
+				end
+				local sm = msg:match("%[Compat%] Startup Check: Missing (.+)")
+				if sm then
+					bump(startupMiss, sm:sub(1, 200), n)
+				end
+				local pc = msg:match("%[Compat%] Place Version Changed: (.+)")
+				if pc then
+					placeChanges[#placeChanges + 1] = e.ts .. " " .. pc
+				end
+				local wh = msg:match("%[Webhook%] Send Failed: (.+)")
+				if wh then
+					bump(webhookFail, wh:sub(1, 80), n)
+				end
+				if msg:sub(1, 10) == "[Watchdog]" then
+					watchdog += n
+				end
+				if msg:sub(1, 5) == "[Log]" and msg:find("Trimmed", 1, true) then
+					trimmed += n
+				end
+				if msg:sub(1, 6) == "[Safe]" then
+					safe += n
+				end
+			end
+		end
+
+		-- 4. Báo cáo
+		local R = {}
+		local function add(s)
+			R[#R + 1] = s
+		end
+		local function addAll(t)
+			for _, s in t do
+				add(s)
+			end
+		end
+
+		add("# Báo cáo log: " .. entries[1].ts .. " -> " .. entries[#entries].ts .. " (" .. #entries .. " dòng gộp)")
+
+		add("\n## Phiên bản script trong log")
+		for _, v in verOrder do
+			local r = versions[v]
+			add("  " .. v .. " (" .. r.first .. " -> " .. r.last .. ") | " .. r.runs .. " lần khởi động | " .. r.errs .. " lỗi")
+		end
+
+		add("\n## Lỗi [Error]")
+		if #errorOrder == 0 then
+			add("  (không có)")
+		else
+			table.sort(errorOrder, function(a, b)
+				return a.n > b.n
+			end)
+			for i = 1, math.min(#errorOrder, 6) do
+				local d = errorOrder[i]
+				add("  " .. d.n .. "x (" .. d.first .. " -> " .. d.last .. ")")
+				local vs = {}
+				for _, v in verOrder do
+					if d.byVer[v] then
+						vs[#vs + 1] = v .. " x" .. d.byVer[v]
+					end
+				end
+				add("    theo version: " .. table.concat(vs, ", "))
+				add("    " .. (d.msg:sub(1, 420):gsub(" <%- ", "\n      <- ")))
+			end
+		end
+
+		add("\n## Câu cá")
+		if isEmpty(casts) then
+			add("  (không có dòng cast)")
+		else
+			addAll(top(casts, 10))
+		end
+		if not isEmpty(resets) then
+			local parts = {}
+			for _, line in top(resets, 8) do
+				parts[#parts + 1] = (line:gsub("^%s*(%d+) x (.*)$", "%2 x%1"))
+			end
+			add("  Lý do server reset: " .. table.concat(parts, ", "))
+		end
+		if not isEmpty(soft) then
+			add("  Soft failure:")
+			addAll(top(soft, 6))
+		end
+		if not isEmpty(stops) then
+			add("  Dừng hẳn:")
+			addAll(top(stops, 4))
+		end
+
+		add("\n## Dịch chuyển / Thuyền")
+		add("  Fast Travel thất bại: " .. fastFailed .. " | Warp 'Giving Up': " .. givingUp)
+		if not isEmpty(fast) then
+			add("  Kết quả Fast Travel:")
+			addAll(top(fast, 6))
+		end
+		if not isEmpty(warpFail) then
+			add("  Lý do warp spawn thất bại:")
+			addAll(top(warpFail, 6))
+		end
+		if not isEmpty(sailReason) then
+			add("  Phải đi thuyền vì:")
+			addAll(top(sailReason, 6))
+		end
+		if not isEmpty(sailFail) then
+			add("  Đi thuyền thất bại:")
+			addAll(top(sailFail, 5))
+		end
+
+		add("\n## Boss")
+		if isEmpty(bossMisc) and #dists == 0 and isEmpty(bossSkip) then
+			add("  (không có gì đáng chú ý)")
+		end
+		if not isEmpty(bossMisc) then
+			local parts = {}
+			for k, v in bossMisc do
+				parts[#parts + 1] = k .. " x" .. v
+			end
+			table.sort(parts)
+			add("  " .. table.concat(parts, ", "))
+		end
+		if #dists > 0 then
+			table.sort(dists)
+			local shown = {}
+			for i = 1, math.min(#dists, 12) do
+				shown[i] = tostring(dists[i])
+			end
+			add("  Khoảng cách khi bị TooFar: [" .. table.concat(shown, ", ") .. "]")
+		end
+		if not isEmpty(bossSkip) then
+			add("  Bỏ qua boss vì:")
+			addAll(top(bossSkip, 5))
+		end
+
+		if not isEmpty(compat) then
+			add("\n## [Compat] Event bị thiếu (game có thể đã đổi tên)")
+			addAll(top(compat, 10))
+		end
+		if startupOk > 0 or not isEmpty(startupMiss) or #placeChanges > 0 then
+			add("\n## Kiểm tra khởi động / cập nhật game")
+			add("  Startup Check OK: " .. startupOk .. " lần")
+			if not isEmpty(startupMiss) then
+				add("  Startup Check thiếu:")
+				addAll(top(startupMiss, 4))
+			end
+			for i = math.max(1, #placeChanges - 4), #placeChanges do
+				add("  Place Version đổi: " .. placeChanges[i])
+			end
+		end
+		if not isEmpty(webhookFail) or watchdog > 0 or trimmed > 0 then
+			add("\n## Webhook / Watchdog / Log")
+			if not isEmpty(webhookFail) then
+				add("  Webhook gửi thất bại:")
+				addAll(top(webhookFail, 5))
+			end
+			if watchdog > 0 then
+				add("  Watchdog restart: " .. watchdog .. " lần (xem các dòng trước đó để biết kẹt ở đâu)")
+			end
+			if trimmed > 0 then
+				add("  Log đã tự cắt bớt: " .. trimmed .. " lần")
+			end
+		end
+		if safe > 0 then
+			add("\n## [Safe]: " .. safe .. " dòng (xem nếu script tự hop/dừng bất ngờ)")
+		end
+
+		-- khoảng lặng
+		local gaps = {}
+		local prev = toSec(entries[1].ts)
+		for i = 2, #entries do
+			local cur = toSec(entries[i].ts)
+			if cur - prev > GAP then
+				gaps[#gaps + 1] = {g = cur - prev, ts = entries[i - 1].ts, msg = entries[i - 1].msg}
+			end
+			prev = cur
+		end
+		add("\n## Khoảng lặng > " .. GAP .. "s (script có thể đã treo)")
+		if #gaps == 0 then
+			add("  (không có)")
+		else
+			table.sort(gaps, function(a, b)
+				return a.g > b.g
+			end)
+			for i = 1, math.min(#gaps, 5) do
+				add("  " .. gaps[i].g .. "s sau " .. gaps[i].ts .. ": " .. gaps[i].msg:sub(1, 110))
+			end
+		end
+
+		-- ngữ cảnh lỗi gần nhất
+		local lastErr
+		for i = #entries, 1, -1 do
+			if entries[i].msg:sub(1, 7) == "[Error]" then
+				lastErr = i
+				break
+			end
+		end
+		if lastErr then
+			add("\n## 8 dòng trước lỗi gần nhất (" .. entries[lastErr].ts .. ")")
+			for i = math.max(1, lastErr - 8), lastErr - 1 do
+				add("  " .. entries[i].ts:sub(12) .. " " .. entries[i].msg:sub(1, 150))
+			end
+		end
+
+		return table.concat(R, "\n"), #entries
+	end
+
+	-- Phân tích, lưu file + clipboard, rồi xếp hàng gửi qua webhook (chạy trong task.spawn). Trả về true/false và thông báo ngắn
+	function H.sendReport(since)
+		local rep, n = H.report(since)
+		if not rep then return false, tostring(n) end
+		pcall(writefile, `Ukoric/Configs/FishingMaster/{lp.Name}_Report.txt`, rep .. "\n")
+		local copied = pcall(function()
+			if setclipboard then setclipboard(rep) else error("no clipboard") end
+		end)
+		local u = H.F and H.F.hu
+		u = type(u) == "string" and (u:gsub("%s", "")) or ""
+		if not (u:match("^https://discord%.com/api/webhooks/%d+/[%w_%-]+") or u:match("^https://discordapp%.com/api/webhooks/%d+/[%w_%-]+")) then
+			return false, "Invalid Webhook URL (Saved File" .. (copied and ", Copied)" or ")")
+		end
+		H.lastRep = os.date("%Y-%m-%d %H:%M:%S")
+		local safe = rep:gsub("```", "'''")
+		local chunks, cur, len = {}, {}, 0
+		for line in (safe .. "\n"):gmatch("([^\n]*)\n") do
+			line = line:sub(1, 300)
+			if len + #line + 1 > 1650 and #cur > 0 then
+				chunks[#chunks + 1] = table.concat(cur, "\n")
+				cur, len = {}, 0
+			end
+			cur[#cur + 1] = line
+			len += #line + 1
+		end
+		if #cur > 0 then chunks[#chunks + 1] = table.concat(cur, "\n") end
+		local cut = #chunks > 8
+		while #chunks > 8 do table.remove(chunks) end
+		local ok, st = pcall(H.status)
+		table.insert(H.q, {"Status " .. tostring(getgenv().__FmVersion or "?"), ok and st or ("Status Error: " .. tostring(st)), 3447003, false})
+		for i, c in chunks do
+			local tail = cut and i == #chunks and "\n...(cắt bớt, xem file _Report.txt)" or ""
+			table.insert(H.q, {`Log Report {i}/{#chunks}`, "```\n" .. c .. tail .. "\n```", 3447003, false})
+		end
+		return true, `Queued {#chunks + 1} Messages{copied and " | Copied" or ""}`
+	end
 end
 
 local function sk()
@@ -278,9 +793,7 @@ local ra = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical", "Divi
 local md
 do
 	local mdStubs = {
-		RodForgeConfig = {Order = {}, Recipes = {}, QualityNames = {}},
-		RodModifiers = {Resolve = function() return {} end, GetForgedStats = function() return nil end},
-		RodForgeRules = {GetStatus = function() return {} end},
+		RodModifiers = {Resolve = function() return {} end},
 	}
 
 	md = function(...)
@@ -355,7 +868,7 @@ rawset(rv, "rollHist", function()
 	if g.__FmRollHist then return g.__FmRollHist end
 	g.__FmRollHist = {}
 	pcall(function()
-		local p = "Avenoric/Configs/FishingMaster/GachaHistory.json"
+		local p = "Ukoric/Configs/FishingMaster/GachaHistory.json"
 		if isfile and isfile(p) then
 			local t = game:GetService("HttpService"):JSONDecode(readfile(p))
 			if type(t) == "table" then g.__FmRollHist = t end
@@ -365,7 +878,7 @@ rawset(rv, "rollHist", function()
 end)
 rawset(rv, "rollSave", function()
 	if not writefile then return end
-	pcall(writefile, "Avenoric/Configs/FishingMaster/GachaHistory.json", game:GetService("HttpService"):JSONEncode(rv.rollHist()))
+	pcall(writefile, "Ukoric/Configs/FishingMaster/GachaHistory.json", game:GetService("HttpService"):JSONEncode(rv.rollHist()))
 end)
 
 local function fl() return md("Shared", "Lib", "FishStorageRules").GetState(pd()).isFull end
@@ -1035,7 +1548,7 @@ local function dv(f, m, id, pt)
 end
 
 local zy = {on = false, rq = false, nt = 0, ss = 0, fr = {}, wl = {}, hu = {}, nm = {}, hp = -1e9}
-local zj = `Avenoric/Configs/FishingMaster/{lp.Name}_Safe.json`
+local zj = `Ukoric/Configs/FishingMaster/{lp.Name}_Safe.json`
 pcall(function()
 	local d = hs:JSONDecode(readfile(zj))
 	if type(d) ~= "table" or d.JobId ~= game.JobId then return end
@@ -1055,7 +1568,7 @@ local function zf()
 		end
 	end
 	pcall(function()
-		for _, x in {"Avenoric", "Avenoric/Configs", "Avenoric/Configs/FishingMaster"} do
+		for _, x in {"Ukoric", "Ukoric/Configs", "Ukoric/Configs/FishingMaster"} do
 			if not isfolder(x) then makefolder(x) end
 		end
 		writefile(zj, hs:JSONEncode(o))
@@ -1064,7 +1577,7 @@ end
 -- Tự cập nhật toạ độ NPC: quét NPC thật đang có trong map, lưu cache (theo phiên bản game) để dùng khi NPC chưa được tải
 do
 	local CS, HS = game:GetService("CollectionService"), game:GetService("HttpService")
-	local path = "Avenoric/Configs/FishingMaster/NpcCache.json"
+	local path = "Ukoric/Configs/FishingMaster/NpcCache.json"
 	local db, dirty, lastSave = {}, false, 0
 	pcall(function()
 		if isfile and isfile(path) then
@@ -1404,7 +1917,7 @@ local function wx(f, id)
 end
 
 do
-	local xp = {island_starter = {npc_car_merchant = Vector3.new(-37.4, 11.1, 305.9), npc_daily_quest = Vector3.new(-4, 11.1, 305.3), npc_fish_seller = Vector3.new(-31.8, 19.6, 407), npc_gacha_aura = Vector3.new(-55.7, 55.3, 538.6), npc_gacha_book = Vector3.new(-32.8, 19.7, 432.3), npc_gacha_unit = Vector3.new(-177.2, 27, 420.5), npc_premium_skill = Vector3.new(-169.8, 22.2, 489), npc_rod_shop = Vector3.new(-29.7, 12, 354.2)}, island_desert = {npc_car_merchant = Vector3.new(-44.1, 10.1, -935.4), npc_daily_quest = Vector3.new(4.7, 10.4, -1078.1), npc_fish_seller = Vector3.new(35.5, 10.6, -1151.2), npc_rod_shop = Vector3.new(64.9, 10.4, -1130.4), npc_sage_yijiu = Vector3.new(3.6, 75.6, -1264.2), npc_unlock_island_3 = Vector3.new(-56.8, 10, -1021.6), npc_white_tiger = Vector3.new(87.1, 43.4, -1355.9)}, island_lotus = {npc_car_merchant = Vector3.new(1180.8, 11.9, 2392.7), npc_chu_xin_rod = Vector3.new(1096.9, 22.1, 2522.5), npc_daily_quest = Vector3.new(1170.5, 12, 2449), npc_fish_seller = Vector3.new(1142.1, 34, 2621.6), npc_gacha_aura = Vector3.new(1147.5, 34, 2658.5), npc_gacha_book = Vector3.new(1211.8, 24.5, 2486.5), npc_gacha_unit = Vector3.new(1291.4, 24.3, 2616.4), npc_lotus_rod_forge = Vector3.new(1109.1, 35.3, 2653.9), npc_premium_skill = Vector3.new(1158.8, 34, 2594), npc_rainbow_bait_crafter = Vector3.new(1010.8, 28.8, 2691.3), npc_super_boss_summoner = Vector3.new(982.4, 24.3, 2634.7), npc_unlock_island_7 = Vector3.new(1125.1, 12, 2416.7)}, island_jungle = {npc_car_merchant = Vector3.new(-1161.1, 10.8, -61.9), npc_daily_quest = Vector3.new(-1302.9, 11.1, -63.2), npc_fish_seller = Vector3.new(-1278.6, 10.9, -182.5), npc_rod_shop = Vector3.new(-1227.4, 11.9, -145.7), npc_unlock_island_2 = Vector3.new(-1268.8, 11.3, -110)}, island_snow = {npc_car_merchant = Vector3.new(1171.7, 9.4, -266.5), npc_daily_quest = Vector3.new(1309.7, 28.3, -361.4), npc_fish_seller = Vector3.new(1264.3, 27.7, -348.6), npc_giang_lao_snow = Vector3.new(1529.4, 143.6, -348.4), npc_phoenix = Vector3.new(1385, 11.7, -513.7), npc_raid_ticket = Vector3.new(1395.4, 27.6, -280.7), npc_rod_shop = Vector3.new(1331.6, 28.5, -330.1), npc_unlock_island_4 = Vector3.new(1239.5, 9.7, -322.6)}, island_volcano = {npc_azure_dragon = Vector3.new(2118.3, 121.9, 1295.5), npc_bamboo_rod = Vector3.new(1945.3, 18.9, 1295.6), npc_car_merchant = Vector3.new(1772.5, 9.2, 1069.3), npc_crimson_bead_rod = Vector3.new(1840.8, 9.8, 1101.2), npc_daily_quest = Vector3.new(1951.7, 9.6, 1071.7), npc_duan_gan_volcano = Vector3.new(1847.4, 12.8, 1227.3), npc_fish_seller = Vector3.new(1929.2, 9.7, 1094.7), npc_unlock_island_5 = Vector3.new(1885.8, 12.2, 1067.6)}, island_fossil = {npc_car_merchant = Vector3.new(-543.2, 10.6, 2172.3), npc_daily_quest = Vector3.new(-663, 15.5, 2316.5), npc_dread_fish_rod = Vector3.new(-886.2, 243.7, 2467.4), npc_fei_tian_fossil = Vector3.new(-872.8, 17.1, 2171.2), npc_fish_seller = Vector3.new(-757.8, 19, 2345.2), npc_ha_dieu_de_fossil = Vector3.new(-675.7, 72.9, 2267.1), npc_supreme_king = Vector3.new(-603.8, 186.4, 2541.9), npc_unlock_island_6 = Vector3.new(-555.2, 9.4, 2230.8)}}
+	local xp = {island_starter = {npc_car_merchant = Vector3.new(-37.4, 11.1, 305.9), npc_daily_quest = Vector3.new(-4, 11.1, 305.3), npc_fish_seller = Vector3.new(-31.8, 19.6, 407), npc_gacha_aura = Vector3.new(-55.7, 55.3, 538.6), npc_gacha_book = Vector3.new(-32.8, 19.7, 432.3), npc_gacha_unit = Vector3.new(-177.2, 27, 420.5), npc_premium_skill = Vector3.new(-169.8, 22.2, 489), npc_rod_shop = Vector3.new(-29.7, 12, 354.2)}, island_desert = {npc_car_merchant = Vector3.new(-44.1, 10.1, -935.4), npc_daily_quest = Vector3.new(4.7, 10.4, -1078.1), npc_fish_seller = Vector3.new(35.5, 10.6, -1151.2), npc_rod_shop = Vector3.new(64.9, 10.4, -1130.4), npc_sage_yijiu = Vector3.new(3.6, 75.6, -1264.2), npc_unlock_island_3 = Vector3.new(-56.8, 10, -1021.6), npc_white_tiger = Vector3.new(87.1, 43.4, -1355.9)}, island_lotus = {npc_car_merchant = Vector3.new(1180.8, 11.9, 2392.7), npc_chu_xin_rod = Vector3.new(1096.9, 22.1, 2522.5), npc_daily_quest = Vector3.new(1170.5, 12, 2449), npc_fish_seller = Vector3.new(1142.1, 34, 2621.6), npc_gacha_aura = Vector3.new(1147.5, 34, 2658.5), npc_gacha_book = Vector3.new(1211.8, 24.5, 2486.5), npc_gacha_unit = Vector3.new(1291.4, 24.3, 2616.4), npc_premium_skill = Vector3.new(1158.8, 34, 2594), npc_rainbow_bait_crafter = Vector3.new(1010.8, 28.8, 2691.3), npc_super_boss_summoner = Vector3.new(982.4, 24.3, 2634.7), npc_unlock_island_7 = Vector3.new(1125.1, 12, 2416.7)}, island_jungle = {npc_car_merchant = Vector3.new(-1161.1, 10.8, -61.9), npc_daily_quest = Vector3.new(-1302.9, 11.1, -63.2), npc_fish_seller = Vector3.new(-1278.6, 10.9, -182.5), npc_rod_shop = Vector3.new(-1227.4, 11.9, -145.7), npc_unlock_island_2 = Vector3.new(-1268.8, 11.3, -110)}, island_snow = {npc_car_merchant = Vector3.new(1171.7, 9.4, -266.5), npc_daily_quest = Vector3.new(1309.7, 28.3, -361.4), npc_fish_seller = Vector3.new(1264.3, 27.7, -348.6), npc_giang_lao_snow = Vector3.new(1529.4, 143.6, -348.4), npc_phoenix = Vector3.new(1385, 11.7, -513.7), npc_raid_ticket = Vector3.new(1395.4, 27.6, -280.7), npc_rod_shop = Vector3.new(1331.6, 28.5, -330.1), npc_unlock_island_4 = Vector3.new(1239.5, 9.7, -322.6)}, island_volcano = {npc_azure_dragon = Vector3.new(2118.3, 121.9, 1295.5), npc_bamboo_rod = Vector3.new(1945.3, 18.9, 1295.6), npc_car_merchant = Vector3.new(1772.5, 9.2, 1069.3), npc_crimson_bead_rod = Vector3.new(1840.8, 9.8, 1101.2), npc_daily_quest = Vector3.new(1951.7, 9.6, 1071.7), npc_duan_gan_volcano = Vector3.new(1847.4, 12.8, 1227.3), npc_fish_seller = Vector3.new(1929.2, 9.7, 1094.7), npc_unlock_island_5 = Vector3.new(1885.8, 12.2, 1067.6)}, island_fossil = {npc_car_merchant = Vector3.new(-543.2, 10.6, 2172.3), npc_daily_quest = Vector3.new(-663, 15.5, 2316.5), npc_dread_fish_rod = Vector3.new(-886.2, 243.7, 2467.4), npc_fei_tian_fossil = Vector3.new(-872.8, 17.1, 2171.2), npc_fish_seller = Vector3.new(-757.8, 19, 2345.2), npc_ha_dieu_de_fossil = Vector3.new(-675.7, 72.9, 2267.1), npc_supreme_king = Vector3.new(-603.8, 186.4, 2541.9), npc_unlock_island_6 = Vector3.new(-555.2, 9.4, 2230.8)}}
 
 	xf = function(id, il, a)
 		local lv = rv.npcPos(il, id)
@@ -2187,6 +2700,7 @@ local function uz(f, q, ac)
 		f.qx[q[1]], f.nq = true, {Title = tt, Text = `{px}: Not Completed`}
 		return true
 	end
+	if getgenv().__FmHook then pcall(getgenv().__FmHook.quest, tt, q[1]) end
 	if q[1] == "taiji_hooking_art_v2" then
 		f.qx[q[1]] = true
 		local d2 = pd()
@@ -2229,7 +2743,7 @@ local function uq(f, q)
 	local d = pd()
 	local cq = d.Quest and d.Quest.Current
 	local ci = cq and cq.Id or ""
-	local up, un, uc, cd = `Avenoric/Configs/FishingMaster/{lp.Name}_Unit.txt`, d.Units or {}, rv.UnitController, (md("Data", "Config", "QuestConfig").Data or {})[ci] or {}
+	local up, un, uc, cd = `Ukoric/Configs/FishingMaster/{lp.Name}_Unit.txt`, d.Units or {}, rv.UnitController, (md("Data", "Config", "QuestConfig").Data or {})[ci] or {}
 	local ow, ue, uu = un.Owned or {}, un.Equipped or {}, (cd.tracker or {}).equippedUnitId or ((cd.drops or {})[1] or {}).equippedUnitId
 	if uu and q[1] == ci then
 		local hv, cx, un2 = false, nil, (md("Data", "Catalog").Unit.GetById(uu) or {}).name or uu
@@ -2599,10 +3113,6 @@ local function ss(f)
 			local u, ue = f.rk()
 			if u or ue then return nil, ue end
 		end
-		if f.fg() then
-			local u, ue = f.rf()
-			if u or ue then return nil, ue end
-		end
 	end
 	local rq = not bp and f.qa() and qp(f)
 	local rc = rq and rq[8] and ((pd().Quest or {}).Current or {}).Id or ""
@@ -2659,15 +3169,14 @@ local function ss(f)
 		end
 		if qn(f) or not ul("island_lotus") then nu, nl = nl, nil end
 	end
-	local tm, fm2
+	local tm
 	if not bp and f.tk() then
 		local _, mi, _, nd = f.tq()
 		tm = nd and mi
 	end
-	if not bp and f.fg() then fm2 = select(3, f.fy()) end
-	local fi = not bp and (lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or nu or tm or fm2 or nl or f.fi())
+	local fi = not bp and (lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or nu or tm or nl or f.fi())
 	if fi and ic() ~= fi then
-		zx(`[Fish] Go To {fi} For {lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or nu and "Unlock Island" or tm and "Raid Ticket Fish" or fm2 and "Rod Forge Fish" or nl and "Newest Island" or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
+		zx(`[Fish] Go To {fi} For {lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
 		if not ul(fi) then return "Auto Fish Failed: Island Locked" end
 		local ok, e = ti(f, fi, f.bk())
 		if not ok then return nil, e end
@@ -2979,283 +3488,6 @@ local function mkd(p)
 	end
 end
 
-local function inv(u)
-	local code = u:match("([%w%-_]+)/?%s*$")
-	if not code then return end
-	local body = hs:JSONEncode({cmd = "INVITE_BROWSER", nonce = hs:GenerateGUID(false), args = {code = code}})
-	for p = 6463, 6472 do
-		local ok, r = pcall(request, {Url = `http://127.0.0.1:{p}/rpc?v=1`, Method = "POST", Headers = {["Content-Type"] = "application/json", Origin = "https://discord.com"}, Body = body})
-		if ok and type(r) == "table" and r.StatusCode == 200 then return end
-	end
-end
-
-local kr, ka = "^NGAO%-[A-HJ-NP-Z2-9][A-HJ-NP-Z2-9][A-HJ-NP-Z2-9][A-HJ-NP-Z2-9]%-[A-HJ-NP-Z2-9][A-HJ-NP-Z2-9][A-HJ-NP-Z2-9][A-HJ-NP-Z2-9]$", nil
-
-local function fv(s)
-	local hi, lo = 0xcbf29ce4, 0x84222325
-	for i = 1, #s do
-		lo = bit32.bxor(lo, string.byte(s, i))
-		local p = lo * 435
-		hi = (hi * 435 + p // 4294967296 + bit32.lshift(lo, 8)) % 4294967296
-		lo = p % 4294967296
-	end
-	return string.format("%08x%08x", hi, lo)
-end
-L.Digest = fv
-
-local function gd(v)
-	if type(v) ~= "string" then return false end
-	local s, t, n = v:gsub("[ %-]", ""), {}, 0
-	if #s < 16 then return false end
-	for ch in s:lower():gmatch(".") do
-		if not t[ch] then t[ch], n = true, n + 1 end
-	end
-	return n >= 4
-end
-
-local function hw()
-	for _, nm in {"gethwid", "get_hwid"} do
-		local f = ge[nm]
-		if type(f) == "function" then
-			local a, v = pcall(f)
-			if a and gd(v) then return v end
-		end
-	end
-	local e, w = pcall(function() return game:GetService("RbxAnalyticsService"):GetClientId() end)
-	if e and gd(w) then return w end
-	local b, u = pcall(function() return ps.LocalPlayer.UserId end)
-	return b and type(u) == "number" and "U" .. u or nil
-end
-
-local function dv()
-	local v, d = nil, false
-	task.spawn(function()
-		local a, r = pcall(hw)
-		v, d = a and r or nil, true
-	end)
-	while not d do task.wait() end
-	return v and fv(v)
-end
-
-function L.Http(u)
-	local f = ge.request or ge.http_request or (type(ge.http) == "table" and ge.http.request)
-	if type(f) == "function" then
-		local a, r = pcall(f, {Url = u, Method = "GET"})
-		if a and type(r) == "table" and r.StatusCode == 200 and type(r.Body) == "string" then return r.Body end
-	end
-	local b, s = pcall(function() return game:HttpGet(u, true) end)
-	return b and type(s) == "string" and s or nil
-end
-
-local function ak(o, k, d)
-	local u, v, dn = `{o.Server}/api/check?h={hs:UrlEncode(o.Hub)}&k={hs:UrlEncode(k)}&d={hs:UrlEncode(d)}&n={hs:GenerateGUID(false)}`, nil, false
-	task.spawn(function()
-		local a, b = pcall(L.Http, u)
-		if a and type(b) == "string" then
-			local e, j = pcall(function() return hs:JSONDecode(b) end)
-			if e then v = j end
-		end
-		dn = true
-	end)
-	local t = os.clock()
-	while not dn and os.clock() - t < 10 do task.wait() end
-	if not dn or type(v) ~= "table" then return nil end
-	if v.ok == true and type(v.ex) == "number" then return {true, v.ex} end
-	if v.ok == false and table.find({"Bad Request", "Wrong Key", "Wrong Hub", "Wrong Device", "Key Expired"}, v.err) then return {false, v.err} end
-	return nil
-end
-
-local function rk(p)
-	if not (isfile and isfile(p)) then return nil end
-	local a, s = pcall(readfile, p)
-	if not (a and type(s) == "string") then return nil end
-	local k, x = s:match("^%s*(%S+)%s*\n%s*(%d+)%s*$")
-	if k and k:match(kr) then return k, tonumber(x) end
-	return nil
-end
-
-local function gr(x)
-	local a, n = pcall(function() return workspace:GetServerTimeNow() end)
-	return a and type(n) == "number" and type(x) == "number" and n < x and x <= n + 259200
-end
-
-local function gc(o, lk)
-	local sg = gui()
-	L.GateGui = sg
-	bt({Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(), BackgroundTransparency = 0.5, Parent = sg})
-	local f = mk("Frame", {Size = UDim2.fromOffset(300, 180), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = c.bg, BorderSizePixel = 0, ZIndex = 2, Parent = sg}, {rc(12), sk(0.85), pd(20, 20, 20, 20)})
-	local sc = mk("UIScale", {Parent = f})
-	fit(sg, f, sc, 300, 180)
-	local u = {sg = sg, cn = sg:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() fit(sg, f, sc, 300, 180) end)}
-	tl({Text = tostring(o.Title or "Avenoric"), Font = fb, TextSize = 16, Size = UDim2.new(1, 0, 0, 20), Parent = f})
-	tl({Text = "Enter your key to continue", TextSize = 13, TextColor3 = c.dm, Position = UDim2.fromOffset(0, 22), Size = UDim2.new(1, 0, 0, 16), Parent = f})
-	local bx = mk("Frame", {Position = UDim2.fromOffset(0, 48), Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = c.cd, BorderSizePixel = 0, ClipsDescendants = true, Parent = f}, {rc(6), sk(0.9)})
-	local st = bx:FindFirstChildOfClass("UIStroke")
-	u.tb = mk("TextBox", {BackgroundTransparency = 1, Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -24, 1, 0), Font = fn, TextSize = 14, TextColor3 = c.tx, PlaceholderText = "Key", PlaceholderColor3 = c.dm, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, Text = "", Parent = bx})
-	u.ml = tl({Text = "", TextSize = 12, TextColor3 = c.er, Position = UDim2.fromOffset(0, 86), Size = UDim2.new(1, 0, 0, 16), Visible = false, TextTruncate = Enum.TextTruncate.AtEnd, Parent = f})
-	u.sb = bt({AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0), Size = lk and UDim2.new(0.5, -4, 0, 32) or UDim2.new(1, 0, 0, 32), BackgroundColor3 = c.ac, BackgroundTransparency = 0, Font = fb, TextSize = 13, TextColor3 = c.bg, Text = "Submit", Parent = f}, {rc(6)})
-	if lk then
-		u.gk = bt({AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(0.5, -4, 0, 32), BackgroundColor3 = c.cd, BackgroundTransparency = 0, Font = fn, TextSize = 13, TextColor3 = c.tx, Text = "Get Key", Parent = f}, {rc(6), sk(0.9)})
-		hov(u.gk, function() return c.cd end)
-	end
-	u.tb.Focused:Connect(function() tw(st, {Color = c.ac, Transparency = 0}) end)
-	u.tb.FocusLost:Connect(function() tw(st, {Color = c.tx, Transparency = 0.9}) end)
-	function u.m(s, col) u.ml.Text, u.ml.TextColor3, u.ml.Visible = s, col or c.er, true end
-	function u.x()
-		u.cn:Disconnect()
-		u.sg:Destroy()
-		if L.GateGui == u.sg then L.GateGui = nil end
-	end
-	return u
-end
-
-local function sgt(o)
-	local sv, hb = o.Server, o.Hub
-	if type(sv) ~= "string" or not sv:match("^https://[%w%.%-]+$") then error("Gate Failed: Bad Server", 0) end
-	if type(hb) ~= "string" or not hb:match("^[a-z]+$") then error("Gate Failed: Bad Hub", 0) end
-	if o.Link ~= nil then error("Gate Failed: Link And Server", 0) end
-	if o.Config == nil then error("Gate Failed: No Config", 0) end
-	if not cfn(o.Config) then error("Gate Failed: Bad Config", 0) end
-	local mx = o.Max == nil and 24 or tonumber(o.Max)
-	if not (mx and mx >= 1) then error("Gate Failed: Bad Max", 0) end
-	local dg = dv()
-	if not dg then error("Gate Failed: No Device Id", 0) end
-	local tk, pv, kp = {}, ge.__AvG, `Avenoric/Keys/{o.Config}.txt`
-	if type(pv) == "table" and pv.sg then pcall(function() pv.sg:Destroy() end) end
-	ge.__AvG = tk
-	local lk, kk, kx = `{sv}/k/{hb}?d={dg}`, rk(kp)
-	local u, lc, by, got
-	local function ac(k, x, w)
-		if w then pcall(function() mkd(kp); writefile(kp, k .. "\n" .. x) end) end
-		ka = {p = kp, t = os.clock() + 30, v = true}
-	end
-	local function fin()
-		if u then u.x() end
-		if ge.__AvG == tk then tk.sg = nil end
-	end
-	local function rs(e) return e == "Bad Request" and "Key Check Failed: Bad Request" or e end
-	local function sub()
-		if by or lc or not u then return end
-		local s = (u.tb.Text:gsub("^%s+", ""):gsub("%s+$", "")):upper()
-		if s == "" then u.m("Enter A Key"); return end
-		if not s:match(kr) then u.m("Wrong Key"); return end
-		by, u.sb.Text = true, "Checking..."
-		local v = ak(o, s, dg)
-		by, u.sb.Text = false, "Submit"
-		if ge.__AvG ~= tk then return end
-		if not v then u.m("Key Server Unreachable"); return end
-		if not v[1] then u.m(rs(v[2])); return end
-		ac(s, v[2], true)
-		if o.Discord and request then task.spawn(inv, tostring(o.Discord)) end
-		got = s
-	end
-	local function sh()
-		if u then return end
-		u = gc(o, true)
-		tk.sg = u.sg
-		u.tb:GetPropertyChangedSignal("Text"):Connect(function() if u.tb.Text ~= lk and #u.tb.Text > mx then u.tb.Text = u.tb.Text:sub(1, mx) end end)
-		u.tb.FocusLost:Connect(function(en) if en then sub() end end)
-		u.sb.Activated:Connect(sub)
-		u.gk.Activated:Connect(function()
-			for _, nm in {"setclipboard", "toclipboard"} do
-				local f = ge[nm]
-				if type(f) == "function" and pcall(f, lk) then u.m("Link Copied", c.dm); return end
-			end
-			u.tb.Text = lk
-			u.m("Copy The Link From The Box", c.dm)
-		end)
-	end
-	if kk then
-		local v, dn = nil, false
-		task.spawn(function() v, dn = ak(o, kk, dg), true end)
-		local t = os.clock()
-		while not dn do
-			if not u and ge.__AvG == tk and os.clock() - t >= 2 then
-				sh()
-				lc, u.sb.TextTransparency = true, 0.5
-				u.m("Checking Key...", c.dm)
-			end
-			task.wait()
-		end
-		lc = false
-		if u then u.sb.TextTransparency = 0 end
-		if ge.__AvG ~= tk then
-			if u then u.x() end
-			error("Gate Failed: Replaced", 0)
-		end
-		if v and v[1] then ac(kk, v[2], true); fin(); return kk end
-		if v then
-			sh()
-			u.m(rs(v[2]))
-		elseif gr(kx) then
-			ac(kk, kx, false)
-			fin()
-			return kk
-		else
-			sh()
-			u.m("Key Server Unreachable")
-		end
-	else
-		sh()
-	end
-	repeat task.wait() until got ~= nil
-	fin()
-	return got
-end
-
-function L:Gate(o)
-	o = o or {}
-	if o.Server ~= nil then
-		if o.Check ~= nil then error("Gate Failed: Check And Server", 0) end
-		return sgt(o)
-	end
-	if type(o.Check) ~= "function" then error("Gate Failed: No Check", 0) end
-	if not cfn(o.Config) then error("Gate Failed: Bad Config", 0) end
-	local mx = o.Max == nil and 24 or tonumber(o.Max)
-	if not (mx and mx >= 1) then error("Gate Failed: Bad Max", 0) end
-	local kp = o.Config and `Avenoric/Keys/{o.Config}.txt`
-	if kp and isfile and isfile(kp) then
-		local ok, s = pcall(readfile, kp)
-		if ok and type(s) == "string" and s ~= "" then
-			local ok2, r = pcall(o.Check, s)
-			if ok2 and r == true then return s end
-		end
-	end
-	local u, busy, got = gc(o, o.Link), false, nil
-	u.tb:GetPropertyChangedSignal("Text"):Connect(function() if #u.tb.Text > mx then u.tb.Text = u.tb.Text:sub(1, mx) end end)
-	local function sub()
-		if busy then return end
-		local s = (u.tb.Text:gsub("^%s+", ""):gsub("%s+$", ""))
-		if s == "" then u.m("Enter A Key"); return end
-		busy, u.sb.Text = true, "Checking..."
-		local ok, r, m = pcall(o.Check, s)
-		busy, u.sb.Text = false, "Submit"
-		if not ok then u.m("Key Check Failed: " .. tostring(r)); return end
-		if r ~= true then u.m(m and tostring(m) or "Wrong Key"); return end
-		if kp then pcall(function() mkd(kp); writefile(kp, s) end) end
-		if o.Discord and request then task.spawn(inv, tostring(o.Discord)) end
-		got = s
-	end
-	u.tb.FocusLost:Connect(function(en) if en then sub() end end)
-	u.sb.Activated:Connect(sub)
-	if u.gk then
-		u.gk.Activated:Connect(function()
-			if setclipboard then setclipboard(tostring(o.Link)) end
-			u.m("Link Copied", c.dm)
-		end)
-	end
-	repeat task.wait() until got ~= nil
-	u.x()
-	return got
-end
-
-function L:Keyed()
-	if not ka then return false end
-	if os.clock() < ka.t then return ka.v end
-	local a, s = pcall(readfile, ka.p)
-	ka.v, ka.t = a and type(s) == "string" and ((s:match("^[^\n]*") or ""):match("^%s*(.-)%s*$") or ""):match(kr) ~= nil, os.clock() + 30
-	return ka.v
-end
 
 function L:Window(o)
 	o = o or {}
@@ -3268,7 +3500,7 @@ function L:Window(o)
 	W.Main = mn
 	local sc = mk("UIScale", {Parent = mn})
 	local tb = mk("Frame", {Size = UDim2.new(1, 0, 0, th), BackgroundTransparency = 1, Parent = mn})
-	tl({Text = tostring(o.Title or "Avenoric"), Font = fb, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -116, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd, Parent = tb})
+	tl({Text = tostring(o.Title or "Ukoric"), Font = fb, Position = UDim2.fromOffset(16, 0), Size = UDim2.new(1, -116, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd, Parent = tb})
 	local function cap(x, g)
 		local b = bt({Size = UDim2.fromOffset(40, 28), Position = UDim2.new(1, x, 0, 6), BackgroundColor3 = c.hv, Parent = tb}, {rc(6)})
 		local i = ig({Text = g, TextSize = 14, TextColor3 = c.dm, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Parent = b})
@@ -3288,7 +3520,7 @@ function L:Window(o)
 		local f = mk("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = c.cd, BorderSizePixel = 0, ZIndex = 100, Parent = tsf}, {rc(8), sk(0.9), pd(18, 14, 10, 10)})
 		mk("Frame", {Position = UDim2.fromOffset(-12, 2), Size = UDim2.new(0, 3, 1, -4), BackgroundColor3 = n.Error and c.er or c.ac, BorderSizePixel = 0, ZIndex = 101, Parent = f}, {rc(2)})
 		local lay = mk("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 101, Parent = f}, {ll(2)})
-		tl({Text = tostring(n.Title or "Avenoric"), Font = fb, Size = UDim2.new(1, 0, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 102, LayoutOrder = 1, Parent = lay})
+		tl({Text = tostring(n.Title or "Ukoric"), Font = fb, Size = UDim2.new(1, 0, 0, 18), TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 102, LayoutOrder = 1, Parent = lay})
 		if n.Text ~= nil then tl({Text = tostring(n.Text), TextSize = 13, TextColor3 = c.dm, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, TextWrapped = true, ZIndex = 102, LayoutOrder = 2, Parent = lay}) end
 		local us = mk("UIScale", {Scale = 0.9, Parent = f})
 		tw(us, {Scale = 1})
@@ -3304,7 +3536,7 @@ function L:Window(o)
 		W:Notify({Title = "Callback Failed", Text = tostring(e), Error = true})
 	end
 
-	local cp, cd, dirty, pend, dead = o.Config and `Avenoric/Configs/{o.Config}.json`, {}, false, false, false
+	local cp, cd, dirty, pend, dead = o.Config and `Ukoric/Configs/{o.Config}.json`, {}, false, false, false
 	if cp and isfile and isfile(cp) then
 		local ok, d = pcall(function() return hs:JSONDecode(readfile(cp)) end)
 		if ok and type(d) == "table" then cd = d else
@@ -3843,24 +4075,22 @@ end)()
 
 local ge = getgenv()
 local gi = (function()
-	local dc, p = crypt and crypt.base64decode or base64_decode, "Avenoric/Assets/NgaoLogo.png"
+	local dc, p = crypt and crypt.base64decode or base64_decode, "Ukoric/Assets/UkoricLogo.png"
 	if not (dc and getcustomasset and writefile) then return nil end
 	local ok, r = pcall(function()
-		if not isfolder("Avenoric") then makefolder("Avenoric") end
-		if not isfolder("Avenoric/Assets") then makefolder("Avenoric/Assets") end
-		writefile(p, dc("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"))
+		if not isfolder("Ukoric") then makefolder("Ukoric") end
+		if not isfolder("Ukoric/Assets") then makefolder("Ukoric/Assets") end
+		writefile(p, dc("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"))
 		return getcustomasset(p)
 	end)
 	return ok and type(r) == "string" and r or nil
 end)()
-local function kv() return true end
 ge.__FmGT = (ge.__FmGT or 0) + 1
 if ge.__FmG then ge.__FmG.st = "Stopped" end
 if ge.__FmD then pcall(function() ge.__FmD:Destroy() end) end
 ge.__FmD = nil
--- Key gate removed; load directly into the hub.
-local gw = L:Window({Title = `Userkey The Scripter | Fishing Master {(getgenv and getgenv() or _G).__FmVersion}`, Config = `FishingMaster/{lp.Name}`})
-zx(`[Script] Userkey The Scripter | Fishing Master {(getgenv and getgenv() or _G).__FmVersion}`)
+local gw = L:Window({Title = `Fishing Master {(getgenv and getgenv() or _G).__FmVersion} | Userkey The Scripter`, Config = `FishingMaster/{lp.Name}`})
+zx(`[Script] Fishing Master {(getgenv and getgenv() or _G).__FmVersion} | Userkey The Scripter`)
 do
 	local on = gw.Notify
 	gw.Notify = function(s, q)
@@ -3895,7 +4125,7 @@ do
 			if d:IsA("LuaSourceContainer") or d.Name == "HasNotification" then d:Destroy() end
 		end
 		local t = fl:FindFirstChild("Title", true)
-		if t and t:IsA("TextLabel") then t.Text = "Userkey" end
+		if t and t:IsA("TextLabel") then t.Text = "Fishing Master" end
 		if gi then
 			for _, d in fl:GetDescendants() do
 				if d:IsA("ImageLabel") and d.Name == "Icon" then
@@ -3905,10 +4135,10 @@ do
 				end
 			end
 		end
-		fl.Name, fl.AnchorPoint, fl.LayoutOrder, fl.Parent = "Userkey", Vector2.zero, 0, sh
+		fl.Name, fl.AnchorPoint, fl.LayoutOrder, fl.Parent = "FishingMaster", Vector2.zero, 0, sh
 	else
 		fl = Instance.new("ImageButton")
-		fl.Name, fl.Size, fl.BackgroundColor3, fl.BackgroundTransparency, fl.AutoButtonColor, fl.Image = "Userkey", UDim2.fromOffset(44, 44), Color3.fromRGB(18, 18, 21), 0.08, false, gi or ""
+		fl.Name, fl.Size, fl.BackgroundColor3, fl.BackgroundTransparency, fl.AutoButtonColor, fl.Image = "FishingMaster", UDim2.fromOffset(44, 44), Color3.fromRGB(18, 18, 21), 0.08, false, gi or ""
 		local u = Instance.new("UICorner")
 		u.CornerRadius, u.Parent = UDim.new(0, 22), fl
 		fl.Parent = sh
@@ -3920,7 +4150,7 @@ do
 	end
 	local hz = se ~= nil
 	-- Kéo thả: giữ và kéo nút để đổi vị trí (vị trí được lưu lại), bấm nhanh để mở/đóng menu
-	local BP = "Avenoric/Configs/FishingMaster/BtnPos.json"
+	local BP = "Ukoric/Configs/FishingMaster/BtnPos.json"
 	local off, drag, moved, p0, o0 = ge.__FmBtnOff or Vector2.zero, false, false, nil, nil
 	if not ge.__FmBtnOff then
 		pcall(function()
@@ -4033,7 +4263,6 @@ local function xt()
 end
 
 local function cx(fn, ...)
-	if not kv() then return false, "Key Check Failed: No Valid Key" end
 	local r, dn
 	task.spawn(function(...)
 		local tb
@@ -4079,7 +4308,10 @@ local function fb(f)
 	table.insert(f.cs, rv.BossRegionController.BossSpawnClaimed.OnClientEvent:Connect(function(v) s.bc, s.bv = v == true, v end))
 	table.insert(f.cs, md("Data", "Packets", "SuperBossPackets").Spawned.OnClientEvent:Connect(function() s.rt = workspace:GetServerTimeNow() end))
 	table.insert(f.cs, md("Data", "Packets", "DailyQuestPackets").Completed.OnClientEvent:Connect(function(g, c)
-		if f.dq() then f.nq = {Title = "Daily Quest", Text = `Daily Quest Done: +{g} Gem, +{c} Coin`} end
+		if f.dq() then
+			f.nq = {Title = "Daily Quest", Text = `Daily Quest Done: +{g} Gem, +{c} Coin`}
+			if getgenv().__FmHook then pcall(getgenv().__FmHook.quest, "Daily Quest", `+{g} Gem, +{c} Coin`) end
+		end
 	end))
 	table.insert(f.cs, rv.RodController.ReplicatedSkillCooldown.OnClientEvent:Connect(function(t)
 		if typeof(t) ~= "table" then return end
@@ -4114,7 +4346,7 @@ local function fs()
 		local dl = os.clock() + 5
 		repeat task.wait(0.1) until o.dn or os.clock() > dl
 	end
-	local f = {st = "Running", s = {cd = {}, sw = 0, bs = 0, rt = 0}, cs = {}, c = 0, rp = true, dn = false, bu = false, qx = {}, qw = {}, nq = false, zv = {sh = ""}, rx = 0, tx = 0, fx = 0, lx = 0, ry = 0, ir = false, rt = {}, rsk = false, rss = false, rcs = false, rbs = {}}
+	local f = {st = "Running", s = {cd = {}, sw = 0, bs = 0, rt = 0}, cs = {}, c = 0, rp = true, dn = false, bu = false, qx = {}, qw = {}, nq = false, zv = {sh = ""}, rx = 0, tx = 0, lx = 0, ry = 0, ir = false, rt = {}, rsk = false, rss = false, rcs = false, rbs = {}}
 	function f.ao() return L.Flags.as == true end
 	function f.au() return L.Flags.au == true end
 	function f.qa() return L.Flags.qa == true or L.Flags.ka == true end
@@ -4132,10 +4364,6 @@ local function fs()
 		if f.tk() then
 			local k2, _, _, nd = f.tq()
 			for u in nd and k2 or {} do k[u] = true end
-		end
-		if f.fg() and not nf then
-			local _, st3 = f.fy()
-			for _, u in st3 and st3.fishUids or {} do k[u] = true end
 		end
 		for _, q in f.qa() and (f.qs() or {})[10] or {} do
 			if md("Shared", "Lib", "questRules").IsCompleted(d, q[1]) then continue end
@@ -4433,73 +4661,7 @@ local function fs()
 		end
 		return q0
 	end
-	function f.fg() return L.Flags.fg == true end
 	function f.ag() return L.Flags.ag == true end
-	function f.fy()
-		local d, cf = pd(), md("Data", "Config", "RodForgeConfig")
-		local rs3, tg3 = d.Rods or {}, nil
-		if L.Flags.fm == "Reforge V1 To Perfect" then
-			local fs3 = md("Shared", "Lib", "RodModifiers").GetForgedStats(cf.Order[1], rs3[cf.Order[1]])
-			if not (fs3 and fs3.quality == cf.QualityNames[#cf.QualityNames]) then tg3 = cf.Order[1] end
-		else
-			local hi = 0
-			for i, id in cf.Order do
-				if rs3[id] ~= nil then hi = i end
-			end
-			tg3 = cf.Order[hi + 1]
-		end
-		if not tg3 then return nil end
-		local st3, rc3, il3 = md("Shared", "Lib", "RodForgeRules").GetStatus(d, tg3), cf.Recipes[tg3], nil
-		if st3 and st3.fishCount < rc3.fishCount then
-			if rc3.fishKind == "Island7Legendary" then
-				il3 = "island_lotus"
-			elseif rc3.fishKind == "Islands23Legendary" then
-				local ct, jg, n = md("Data", "Catalog"), {}, 0
-				for _, x in (ct.Island.GetById("island_jungle") or {}).fishes or {} do jg[x.fishId] = true end
-				for _, x in (d.Inventory or {}).Fishes or {} do
-					local fo = ct.Fish.GetById(x.fishId)
-					if jg[x.fishId] and x.locked ~= true and fo and fo.rarity == "Legendary" then n += 1 end
-				end
-				il3 = n < rc3.fishCount / 2 and "island_jungle" or "island_desert"
-			end
-		end
-		return tg3, st3, il3 and ul(il3) and il3 or nil
-	end
-	function f.rf()
-		if not ul("island_lotus") then return qw(f, "fl", "Rod Forge Waiting: Lotus Island Locked", "Rod Forge") end
-		if os.clock() < (f.fx or 0) then return nil end
-		local tg3, st3 = f.fy()
-		if not tg3 then return qw(f, "fd", L.Flags.fm == "Reforge V1 To Perfect" and `{(md("Data", "Catalog").Rod.GetById("godslayer_rod_v1") or {}).name or "Godslayer Rod"} Is Perfect` or "Rod Forge Chain Done", "Rod Forge") end
-		local rc3, rn3 = md("Data", "Config", "RodForgeConfig").Recipes[tg3], (md("Data", "Catalog").Rod.GetById(tg3) or {}).name or tg3
-		if not (st3 and st3.ready) then
-			if st3 and st3.fishCount >= rc3.fishCount and (rc3.mythicalBookCount == 0 or st3.bookId) and st3.hasPreviousRod and not (st3.hasCoin and st3.hasGem) then qw(f, `fc{tg3}`, `Rod Forge Waiting: {rn3} Needs {rc3.coinCost} Coins, {rc3.gemCost} Gems`, "Rod Forge") end
-			return nil
-		end
-		local kp = f.kp(true)
-		for _, u in st3.fishUids do
-			if kp[u] then return qw(f, "fk", "Rod Forge Waiting: Fish Kept For Quest", "Rod Forge") end
-		end
-		zx(`[Forge] Going To npc_lotus_rod_forge For {tg3}{st3.bookId and ` | Book {st3.bookId}` or ""} | From {ic() ~= "" and ic() or "Sea"}`)
-		local P = md("Stardust").Packet
-		local pt = P("RodForge/Forge", P.String):Response(P.Boolean8, P.String)
-		local ok, e, m = f.nv("island_lotus", "npc_lotus_rod_forge", "Rod Forge", function()
-			local a, b = pt:Fire(tg3)
-			local lb = tostring(b or ""):lower()
-			return a == true or not (lb:find("close") or lb:find("near") or lb:find("far")), a, b
-		end, nil, "Rod Forge")
-		if ok == nil then
-			f.fx = os.clock() + 60
-			return true, e
-		end
-		zx(`[Forge] {tg3}: {tostring(ok)} {m or ""}`)
-		if ok == true then
-			local q3 = ((pd().Rods or {})[tg3] or {}).ForgedStats
-			f.nq = {Title = "Rod Forge", Text = `Forged {rn3} ({q3 and q3.quality or "?"})`}
-			return true
-		end
-		f.fx, f.nq = os.clock() + 300, {Title = "Rod Forge", Text = `Rod Forge Failed: {m or "Refused"}`}
-		return true
-	end
 	function f.ru()
 		local d, cf = pd(), md("Data", "Config", "SuperBossConfig").Bosses.celestial_rainbow
 		if not ul("island_lotus") then return qw(f, "rl", "Rainbow Boss Waiting: Lotus Island Locked", "Rainbow Boss") end
@@ -4560,7 +4722,7 @@ local function fs()
 	end
 	function f.lo()
 		if os.clock() < (f.lx or 0) then return end
-		local ct, ba, eq2, sp = md("Data", "Catalog"), md("Utils", "skillBookAvailability"), rv.EquipmentsController, `Avenoric/Configs/FishingMaster/{lp.Name}_Books.txt`
+		local ct, ba, eq2, sp = md("Data", "Catalog"), md("Utils", "skillBookAvailability"), rv.EquipmentsController, `Ukoric/Configs/FishingMaster/{lp.Name}_Books.txt`
 		local function fe(e)
 			zx(`[Gear] {e}`)
 			f.lx = os.clock() + 60
@@ -4677,10 +4839,6 @@ local function fs()
 		end
 		if bd then sn, rq = nil, {} end
 		if sn then cl = {Slot1 = sn[2], Slot2 = sn[3], Slot3 = sn[4], Slot4 = sn[5]} end
-		if f.fg() then
-			local tg3 = f.fy()
-			rm = tg3 and (md("Data", "Config", "RodForgeConfig").Recipes[tg3] or {}).mythicalBookCount or 0
-		end
 		for _, r in rq do
 			local d2, s2, sx, lv, hv = pd(), bs(t), nil, math.huge, false
 			for _, x in s2 do
@@ -4861,7 +5019,6 @@ local nz, nl, nj = {
 	{"Unit Summoner - Lotus Island", "npc_gacha_unit", "island_lotus"},
 	{"Skill Market - Lotus Island", "npc_premium_skill", "island_lotus"},
 	{"Chu Xin - Rod Quests", "npc_chu_xin_rod", "island_lotus"},
-	{"Lotus Rod Forger", "npc_lotus_rod_forge", "island_lotus"},
 	{"Rainbow Bait Crafter", "npc_rainbow_bait_crafter", "island_lotus"},
 	{"Super Boss Summoner", "npc_super_boss_summoner", "island_lotus"},
 }, {}, {}
@@ -5027,6 +5184,7 @@ local function gl(j)
 			rv.rollSave()
 			j.n = (j.n or 0) + k
 			j.nt = {Title = nm, Text = table.concat(t, ", ")}
+			if getgenv().__FmHook then pcall(getgenv().__FmHook.gacha, nm, k, t) end
 			if hit then
 				j.bz = false
 				task.wait(0.6)
@@ -5431,7 +5589,7 @@ end})
 gt:Toggle({Name = "Auto Boss", Flag = "ab"})
 
 do
-	local qq, qb, kz = {}, {qa = "Auto Rod Quest", ka = "Auto Skill Quest", au = "Auto Newest Island", dq = "Auto Daily Quest", ya = "Auto Soul Quest", tk = "Auto Raid", rw = "Auto Rainbow Boss", fg = "Auto Rod Forge"}, {}
+	local qq, qb, kz = {}, {qa = "Auto Rod Quest", ka = "Auto Skill Quest", au = "Auto Newest Island", dq = "Auto Daily Quest", ya = "Auto Soul Quest", tk = "Auto Raid", rw = "Auto Rainbow Boss"}, {}
 	for _, q in qt do
 		if q[12] or q[13] then table.insert(kz, q[4]) end
 	end
@@ -5469,10 +5627,6 @@ do
 	gt:Section({Name = "Soul"})
 	gt:Dropdown({Name = "Select Soul Quest", Options = qgz, Default = {}, Multi = true, Flag = "ys"})
 	qq.ya = gt:Toggle({Name = "Auto Soul Quest", Flag = "ya", Callback = qo("ya")})
-
-	gt:Section({Name = "Rod Forge"})
-	gt:Dropdown({Name = "Select Forge Mode", Options = {"Forge Chain", "Reforge V1 To Perfect"}, Default = "Forge Chain", Flag = "fm"})
-	qq.fg = gt:Toggle({Name = "Auto Rod Forge", Flag = "fg", Callback = qo("fg")})
 end
 
 gt:Section({Name = "Sell"})
@@ -5803,7 +5957,7 @@ local function zp()
 	return true
 end
 
-local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Forge Mode"] = "Chọn Kiểu Rèn", ["Auto Rod Forge"] = "Tự Động Rèn Cần", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Send Log To Developer"] = "Gửi Log Cho Admin", ["Describe The Problem"] = "Mô Tả Lỗi", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
@@ -5885,56 +6039,120 @@ do
 	ts:TextBox({Name = "Webhook URL", Placeholder = "https://discord.com/api/webhooks/...", Flag = "hu"})
 	ts:TextBox({Name = "Ping User ID", Placeholder = "optional", Flag = "hp"})
 	ts:Dropdown({Name = "Webhook Min Rarity", Options = ra, Default = "Legendary", Flag = "hr"})
-	ts:Dropdown({Name = "Webhook Events", Options = H.evs, Default = table.clone(H.evs), Multi = true, Flag = "he"})
-	ts:TextBox({Name = "Webhook Summary (minutes)", Placeholder = "0 = off", Flag = "hm"})
+	ts:Dropdown({Name = "Webhook Events", Options = H.evs, Default = table.clone(H.evs), Multi = true, Flag = "hv"})
+	ts:TextBox({Name = "Webhook Summary (minutes)", Placeholder = "60 (0 = off)", Flag = "hm"})
+	ts:TextBox({Name = "Watchdog (minutes)", Placeholder = "10 (0 = off)", Flag = "hw"})
+	task.spawn(function()
+		while getgenv().__FmHook == H do
+			task.wait(15)
+			local mn = tonumber(L.Flags.hw)
+			if mn == nil then mn = 10 end
+			local f = ge.__FmF
+			if mn > 0 and L.Flags.af == true and f and not f.dn and f.st == "Running" and os.clock() - H.beat > math.max(mn, 3) * 60 then
+				H.beat = os.clock()
+				H.n.wd += 1
+				zx(`[Watchdog] No Activity For {mn} min, Restarting Auto Fish (#{H.n.wd})`, true)
+				H.send("Watchdog", "Watchdog Restart", `No activity for {mn} min. Restarting Auto Fish (#{H.n.wd}).`, 16753920, true, "wd", 60)
+				task.spawn(fs)
+			end
+		end
+	end)
+	task.spawn(function()
+		task.wait(8)
+		local pv, pf = tostring(game.PlaceVersion), "Ukoric/Configs/FishingMaster/PlaceVer.txt"
+		local okr, old = pcall(readfile, pf)
+		if okr and type(old) == "string" then old = (old:gsub("%s", "")) else old = nil end
+		if old ~= pv then
+			pcall(writefile, pf, pv)
+			if old and old ~= "" then
+				zx(`[Compat] Place Version Changed: {old} -> {pv}`)
+				H.send("Game Update", "Game Updated", `Place version {old} -> {pv}. If something breaks, look for Event Missing in the log.`, 15105570, true, "pv", 3600)
+			end
+		end
+	end)
+	task.spawn(function()
+		while getgenv().__FmHook == H do
+			task.wait(30)
+			if L.Flags.af == true and L.Flags.as ~= true then
+				local okf, full = pcall(function() return md("Shared", "Lib", "FishStorageRules").GetState(pd()).isFull end)
+				if okf and full == true then
+					H.send("Satchel Full", "Satchel Full", "Satchel is full while Auto Sell is off.", 16753920, true, "full", 1800)
+				end
+			end
+		end
+	end)
 	ts:Button({Name = "Test Webhook", Callback = function()
 		task.spawn(function()
 			local ok, e = H.post("Webhook OK", `{lp.Name} connected`, 5763719)
 			gw:Notify({Title = "Webhook", Text = ok and "Test Sent" or `Test Failed: {e}`})
 		end)
 	end})
-end
-ts:Section({Name = "Support"})
-do
-	local lt, rb = 0, ts:TextBox({Name = "Describe The Problem", Placeholder = "What Went Wrong?"})
-	ts:Button({Name = "Send Log To Developer", Callback = function()
-		if os.clock() < lt then
-			gw:Notify({Title = "Support", Text = `Send Log Failed: Wait {math.ceil(lt - os.clock())} s`})
-			return
-		end
-		local rs = (tostring(rb:Get() or ""):gsub("^%s+", ""):gsub("%s+$", "")):sub(1, 500)
-		if rs == "" then
-			gw:Notify({Title = "Support", Text = "Send Log Failed: Describe The Problem First"})
-			return
-		end
-		lt = os.clock() + 300
+	ts:TextBox({Name = "Auto Log Report (minutes)", Placeholder = "0 = off", Flag = "hl"})
+	ts:Button({Name = "Send Log Report", Callback = function()
 		task.spawn(function()
-			local fp = `Avenoric/Configs/FishingMaster/{lp.Name}_Log.txt`
-			zx(`[Support] Send Log | {lp.Name} | Place {game.PlaceVersion} | Server {game.JobId:sub(1, 8)} | Problem: {rs}`, true)
-			local ok, e = pcall(function()
-				local rq = ge.request or ge.http_request or (type(ge.http) == "table" and ge.http.request)
-				if type(rq) ~= "function" then error("No Request Function", 0) end
-				if not isfile(fp) then error("No Log File", 0) end
-				local s = readfile(fp)
-				local cu = #s > 8e6
-				if cu then s = s:sub(-8e6) end
-				local ex = identifyexecutor and select(2, pcall(identifyexecutor)) or "?"
-				local b = `FmLog{(hs:GenerateGUID(false):gsub("-", ""))}`
-				local pj = hs:JSONEncode({content = `**{lp.Name}** ({lp.UserId}) | Place {game.PlaceVersion} | Server {game.JobId} | {tostring(ex)}{cu and " | Last 8 MB" or ""}\nProblem: {rs}`, allowed_mentions = {parse = {}}})
-				local r = rq({Url = "https://discord.com/api/webhooks/1561015132455436318/6NjxnMIKb7-s5KtlU1IIwHvtyTa2YtQlOzwtMg8w-jKxWTzhbRwvrw4CjFV6b3FGBZG6?wait=true", Method = "POST", Headers = {["Content-Type"] = `multipart/form-data; boundary={b}`}, Body = `--{b}\r\nContent-Disposition: form-data; name="payload_json"\r\nContent-Type: application/json\r\n\r\n{pj}\r\n--{b}\r\nContent-Disposition: form-data; name="files[0]"; filename="{lp.Name}_Log.txt"\r\nContent-Type: text/plain\r\n\r\n{s}\r\n--{b}--\r\n`})
-				local sc = type(r) == "table" and r.StatusCode
-				if sc ~= 200 and sc ~= 204 then error(`Http {sc or "No Response"}`, 0) end
-			end)
-			zx(ok and "[Support] Log Sent" or `[Support] Send Log Failed: {e}`, true)
-			if ok then rb:Set("") else lt = os.clock() + 10 end
-			gw:Notify({Title = "Support", Text = ok and "Log Sent To Developer" or `Send Log Failed: {e} ({fp})`})
+			local ok, sent, msg = pcall(H.sendReport, nil)
+			gw:Notify({Title = "Log Report", Text = ok and tostring(msg) or `Error: {sent}`})
 		end)
 	end})
+	task.spawn(function()
+		local nx
+		while getgenv().__FmHook == H do
+			task.wait(10)
+			local mn = tonumber(L.Flags.hl) or 0
+			if mn <= 0 then
+				nx = nil
+			elseif not nx then
+				nx = os.clock() + math.max(mn, 5) * 60
+			elseif os.clock() >= nx then
+				nx = os.clock() + math.max(mn, 5) * 60
+				local ok, sent = pcall(H.sendReport, H.lastRep or H.startTs)
+				if not ok then zx(`[Webhook] Log Report Error: {sent}`) end
+			end
+		end
+	end)
 end
+
+-- [Compat] Kiểm tra module/controller game khi khởi động (RodModifiers đã có stub, EventController là tùy chọn nên bỏ qua; do...end: không tốn local cấp cao nhất)
+do
+	task.spawn(function()
+		task.wait(10)
+		local RS = game:GetService("ReplicatedStorage")
+		local mods = {{"Controllers", "BackpackController"}, {"Data", "Catalog"}, {"Data", "Catalog", "Boss"}, {"Data", "Catalog", "Car"}, {"Data", "Catalog", "Event"}, {"Data", "Catalog", "Fish"}, {"Data", "Config", "AuraGachaConfig"}, {"Data", "Config", "CrateConfig"}, {"Data", "Config", "EntitlementConfig"}, {"Data", "Config", "IslandConfig"}, {"Data", "Config", "QuestConfig"}, {"Data", "Config", "RaidConfig"}, {"Data", "Config", "RodAnimationConfig"}, {"Data", "Config", "RodShopConfig"}, {"Data", "Config", "SkillMarketConfig"}, {"Data", "Config", "SuperBossConfig"}, {"Data", "Enums", "RaidEnums"}, {"Data", "Packets", "DailyQuestPackets"}, {"Data", "Packets", "FastTravelPackets"}, {"Data", "Packets", "RaidPackets"}, {"Data", "Packets", "SpawnPackets"}, {"Data", "Packets", "SuperBossPackets"}, {"Shared", "Lib", "DailyQuestUtil"}, {"Shared", "Lib", "DailyRewardUtil"}, {"Shared", "Lib", "FishStorageRules"}, {"Shared", "Lib", "QuestFishRules"}, {"Shared", "Lib", "SpawnPointDialogue"}, {"Shared", "Lib", "getRequiredExp_Level"}, {"Shared", "Lib", "questRules"}, {"Shared", "Lib", "raidWindow"}, {"Shared", "Units", "UnitCore"}, {"Shared", "getItemCount"}, {"Stardust"}, {"Utils", "skillBookAvailability"}}
+		local ctl = {"AuraGachaController", "BossRegionController", "CrateGachaController", "EquipmentsController", "FishingController", "FishingRodShopController", "HeldToolController", "IslandRegionController", "LoadingController", "NotificationController", "PlayerDataV2Controller", "QuestController", "RaidController", "RodController", "SellController", "SettingsController", "SkillGachaController", "SkillMarketController", "Swimming", "UnitController", "UnitGachaController"}
+		local miss = {}
+		for _, p in mods do
+			local x = RS
+			for _, n in p do
+				x = x and x:FindFirstChild(n)
+			end
+			if not x then table.insert(miss, table.concat(p, "/")) end
+		end
+		for _, n in ctl do
+			local ok, v = pcall(function() return rv[n] end)
+			if not ok or v == nil then table.insert(miss, `rv.{n}`) end
+		end
+		table.sort(miss)
+		local sig = table.concat(miss, ", ")
+		if #miss == 0 then
+			zx(`[Compat] Startup Check: OK | {#mods} Modules | {#ctl} Controllers`)
+		else
+			zx(`[Compat] Startup Check: Missing {#miss} | {sig}`)
+		end
+		local pf = "Ukoric/Configs/FishingMaster/CompatSig.txt"
+		local okr, old = pcall(readfile, pf)
+		if okr and type(old) == "string" then old = (old:gsub("%s", "")) else old = "" end
+		pcall(writefile, pf, (sig:gsub("%s", "")))
+		local H = getgenv().__FmHook
+		if H and #miss > 0 and old ~= (sig:gsub("%s", "")) then
+			H.send("Game Update", "Game Update Suspected", `Startup check: {#miss} missing.\n{sig:sub(1, 900)}`, 15105570, true, "sc", 3600)
+		end
+	end)
+end
+
 lgp()
 gr = true
 do
-	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"fm", "Forge Mode"}, {"fg", "Auto Rod Forge"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
+	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
 	ge.__FmCw = zc
 	task.spawn(function()
 		local lv, nx = {}, 0
@@ -5960,65 +6178,6 @@ do
 		end
 	end)
 end
-
-local rx = "Userkey The Scripter"
-
-local function nt()
-	for _, c in ge.__FmN or {} do c:Disconnect() end
-	local cs, tx, gr = {}, rx, {}
-	ge.__FmN = cs
-	local function hk(m)
-		task.spawn(function()
-			local p = m:WaitForChild("PlrName", 10)
-			local s = p and p:WaitForChild("Surface", 10)
-			local l = s and s:WaitForChild("Label", 10)
-			if not l or ge.__FmN ~= cs then return end
-			if m.Name == lp.Name then
-				local o = `@{lp.Name}`
-				if l.Text ~= o then l.Text = o end
-				if l:FindFirstChild("Rb") then l.Rb:Destroy() end
-				local lo = l
-				lo.TextTransparency, lo.TextStrokeTransparency = 1, 1
-				for _, n in {"TextTransparency", "TextStrokeTransparency"} do
-					table.insert(cs, lo:GetPropertyChangedSignal(n):Connect(function() if lo[n] ~= 1 then lo[n] = 1 end end))
-				end
-				local fd = l:FindFirstChild("Fade")
-				if fd and fd:IsA("GuiObject") then
-					fd.Visible = false
-					table.insert(cs, fd:GetPropertyChangedSignal("Visible"):Connect(function() if fd.Visible then fd.Visible = false end end))
-				end
-				if s:FindFirstChild("Rx") then s.Rx:Destroy() end
-				local tp = game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
-				for _, n in {"UIs", "Prefabs", "Nametag", "PlrName", "Surface", "Label"} do tp = tp and tp:FindFirstChild(n) end
-				local cl = (tp and tp:IsA("TextLabel") and tp or l):Clone()
-				for _, x in cl:GetChildren() do
-					if x.Name == "Rb" then x:Destroy() elseif x.Name == "Fade" and x:IsA("GuiObject") then x.Visible = true end
-				end
-				cl.Name, cl.TextTransparency, cl.TextStrokeTransparency, cl.Parent = "Rx", 0, 0, s
-				l = cl
-			end
-			l.Text = tx
-			table.insert(cs, l:GetPropertyChangedSignal("Text"):Connect(function() if l.Text ~= tx then l.Text = tx end end))
-			local g = l:FindFirstChild("Rb") or Instance.new("UIGradient")
-			g.Name, g.Parent = "Rb", l
-			gr[g] = true
-		end)
-	end
-	local nf = workspace:FindFirstChild("Nametags")
-	if not nf then return end
-	table.insert(cs, game:GetService("RunService").Heartbeat:Connect(function()
-		local p, k = os.clock() * 0.25, {}
-		for i = 0, 9 do k[i + 1] = ColorSequenceKeypoint.new(i / 9, Color3.fromHSV((i / 9 - p) % 1, 1, 1)) end
-		local q = ColorSequence.new(k)
-		for g in gr do
-			if g.Parent then g.Color = q else gr[g] = nil end
-		end
-	end))
-	table.insert(cs, nf.ChildAdded:Connect(hk))
-	for _, m in nf:GetChildren() do hk(m) end
-end
-
-nt()
 
 if ge.__FmC then ge.__FmC:Disconnect() end
 task.spawn(function()
