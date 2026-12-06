@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.8.1 (2026-12-06)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.8.1"
+-- Version: v1.8.2 (2026-12-06)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.8.2"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -1210,8 +1210,37 @@ local function tr(f)
 	local w, we, s
 	local left0 = zb(f.sr(), f.kp())
 	local lastLeft, stall = left0, 0
+	sp = sp or np + Vector3.new(0, 3, 0)
+	-- v1.8.2: không hidden thì bay tới gần người bán, rồi đứng trùng vị trí NPC và giữ yên đến khi bán xong (hết giật)
+	local hold
+	local function stand()
+		if hold and not hold.dn and hold.st == "Arrived" and cj == hold then return true end
+		if hold then hold:Stop(); hold = nil end
+		local _, r = lc()
+		if not r then return nil, "No Character" end
+		if ((r.Position - np) * Vector3.new(1, 0, 1)).Magnitude > 60 then
+			local okm, em = mv(f, sp, Vector3.new(np.X - sp.X, 0, np.Z - sp.Z).Unit)
+			if f.st ~= "Running" then return nil end
+			local _, r2 = lc()
+			if not r2 then return nil, "No Character" end
+			if not okm and ((r2.Position - np) * Vector3.new(1, 0, 1)).Magnitude > 60 then return nil, em or "Move Timeout" end
+		end
+		local j, e = mo(np, 1e6, Vector3.new(np.X - sp.X, 0, np.Z - sp.Z))
+		if not j then return nil, e end
+		local dl = os.clock() + 2
+		repeat task.wait() until j.st == "Arrived" or j.dn or f.st ~= "Running" or os.clock() > dl
+		if j.dn then return nil, j.why or "Move Failed" end
+		if j.st ~= "Arrived" then j:Stop(); return nil, "Move Timeout" end
+		hold = j
+		return true
+	end
+	local okl, erl = pcall(function()
 	for i = 1, 8 do
-		w, we = mv(f, sp, hd and Vector3.new(o.LookVector.X, 0, o.LookVector.Z).Unit or Vector3.new(np.X - sp.X, 0, np.Z - sp.Z).Unit, math.min(sp.Y, 10))
+		if hd then
+			w, we = mv(f, sp, Vector3.new(o.LookVector.X, 0, o.LookVector.Z).Unit, math.min(sp.Y, 10))
+		else
+			w, we = stand()
+		end
 		if hd and not w and f.st == "Running" then zx(`[Hidden] Sell Move Failed: {we or "Unknown"}`) end
 		if not w or f.st ~= "Running" then break end
 		task.wait(i == 1 and 0.5 or 1)
@@ -1225,6 +1254,14 @@ local function tr(f)
 		if stall == 1 then task.wait(2) end
 		if stall >= 2 then break end
 	end
+	end)
+	if hold then
+		local _, hr = lc()
+		if hr then pz(hr, CFrame.new(sp) * hr.CFrame.Rotation) end
+		hold:Stop()
+		hold = nil
+	end
+	if not okl then error(erl, 0) end
 	if s == 1 and zb(f.sr(), f.kp()) < left0 then
 		zx("[Sell] Partial: Sold Some, Answer 1 Remains, Continue Next Round")
 		s = 0
