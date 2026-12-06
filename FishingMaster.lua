@@ -1,6 +1,6 @@
 -- Userkey The Scripter | Fishing Master
--- Version: v1.5.1 (2026-12-02)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.5.1"
+-- Version: v1.5.2 (2026-12-02)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.5.2"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -2530,6 +2530,12 @@ local function ss(f)
 				end
 			end
 		end
+	end
+	if rq then
+		local d4, c4 = pd(), (md("Data", "Config", "QuestConfig").Data or {})[rq[1]] or {}
+		local it = {}
+		for k, v in c4.items or {} do it[#it + 1] = `{k} {md("Shared", "getItemCount")(d4, k)}/{v}` end
+		zv(f, "qp", `{rq[1]}{tostring(rc)}{table.concat(it, ",")}`, `[Quest] Plan {rq[1]} | Accepted {tostring(((d4.Quest or {}).Current or {}).Id == rq[1])} | Fish Island {tostring(rc)} | {table.concat(it, ", ")}`)
 	end
 	local da = not bp and f.dq() and (pd().DailyQuest or {}).Active
 	local yq = not bp and f.ya() and qy(f)
