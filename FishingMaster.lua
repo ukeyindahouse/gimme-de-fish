@@ -1,6 +1,6 @@
 -- Userkey The Scripter | Fishing Master
--- Version: v1.4.1 (2026-12-02)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.4.1"
+-- Version: v1.5.1 (2026-12-02)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.5.1"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -241,6 +241,24 @@ rawset(rv, "stName", function(n)
 	local r = `{n}{#l > 0 and ` ({table.concat(l, "/"):sub(1, 120)})` or ""}`
 	rv.__stc[n] = r
 	return r
+end)
+
+rawset(rv, "rollHist", function()
+	local g = getgenv and getgenv() or _G
+	if g.__FmRollHist then return g.__FmRollHist end
+	g.__FmRollHist = {}
+	pcall(function()
+		local p = "Avenoric/Configs/FishingMaster/GachaHistory.json"
+		if isfile and isfile(p) then
+			local t = game:GetService("HttpService"):JSONDecode(readfile(p))
+			if type(t) == "table" then g.__FmRollHist = t end
+		end
+	end)
+	return g.__FmRollHist
+end)
+rawset(rv, "rollSave", function()
+	if not writefile then return end
+	pcall(writefile, "Avenoric/Configs/FishingMaster/GachaHistory.json", game:GetService("HttpService"):JSONEncode(rv.rollHist()))
 end)
 
 local function fl() return md("Shared", "Lib", "FishStorageRules").GetState(pd()).isFull end
@@ -1765,19 +1783,19 @@ local qt, qz, qm = {
 	{"zen_staff_rod", "island_fossil", "island_fossil", "Zen Staff Rod", {RequiredFish = 0}, nil, nil, "island_fossil"},
 	{"dread_fish_rod", "island_fossil", "island_fossil", "Dread Fish Rod", {RequiredFish = 0}, {"Mythical", "island_fossil"}, nil, "island_fossil"},
 	{"godslayer_rod_chain", "island_lotus", "island_lotus", "Godslayer Rod Chain", {}, nil, nil, nil, nil, {
-		{"godslayer_rod_v1", "island_lotus", "island_lotus", "Godslayer Rod V1", nil, nil, nil, "island_fossil"},
-		{"diamond_dragon_rod", "island_lotus", "island_lotus", "Diamond Dragon Rod"},
-		{"golden_beast_rod", "island_lotus", "island_lotus", "Golden Beast Rod", nil, nil, nil, "island_lotus"},
-		{"godslayer_rod_v2", "island_lotus", "island_lotus", "Godslayer Rod V2", nil, nil, nil, nil, nil, nil, "island_snow"},
+		{"godslayer_rod_v1", "island_lotus", "island_lotus", "Godslayer Rod V1", {RequiredFish = 0}, nil, nil, "island_fossil"},
+		{"diamond_dragon_rod", "island_lotus", "island_lotus", "Diamond Dragon Rod", {}},
+		{"golden_beast_rod", "island_lotus", "island_lotus", "Golden Beast Rod", {}, nil, nil, "island_lotus"},
+		{"godslayer_rod_v2", "island_lotus", "island_lotus", "Godslayer Rod V2", {}, nil, nil, nil, nil, nil, "island_snow"},
 	}},
-	{"taiji_hooking_art_v2", "island_snow", "island_snow", "Taiji Hooking Art V2 Upgrade", nil, nil, nil, "*", nil, nil, nil, true},
-	{"heaven_earth_reversal", "island_desert", "island_desert", "Heaven & Earth Reversal", nil, nil, nil, nil, nil, nil, nil, true},
-	{"one_hook_supreme_v2", "island_lotus", "island_lotus", "One Hook Supreme V2 Upgrade", nil, nil, nil, "island_lotus", nil, nil, nil, true},
-	{"primordial_eight_trigrams_art", "island_snow", "island_snow", "Primordial Eight Trigrams Art", nil, nil, nil, "*", nil, nil, nil, true},
-	{"ultimate_taiji_nine_palaces", "island_lotus", "island_snow", "Ultimate Taiji Nine Palaces Hook Art", nil, nil, nil, "*", nil, nil, nil, true},
-	{"heaven_lifting_hook", "island_desert", "island_desert", "Heaven-Lifting Hook", nil, nil, nil, nil, nil, nil, nil, true},
-	{"pure_yang_hooking_art", "island_volcano", "island_volcano", "Pure Yang Hooking Art", nil, nil, nil, "*", nil, nil, nil, true},
-	{"upside_down_golden_hook", "island_jungle", "island_jungle", "Upside-Down Golden Hook", nil, nil, nil, "*", nil, nil, nil, true},
+	{"taiji_hooking_art_v2", "island_snow", "island_snow", "Taiji Hooking Art V2 Upgrade", {}, nil, nil, "*", nil, nil, nil, true},
+	{"heaven_earth_reversal", "island_desert", "island_desert", "Heaven & Earth Reversal", {}, nil, nil, nil, nil, nil, nil, true},
+	{"one_hook_supreme_v2", "island_lotus", "island_lotus", "One Hook Supreme V2 Upgrade", {}, nil, nil, "island_lotus", nil, nil, nil, true},
+	{"primordial_eight_trigrams_art", "island_snow", "island_snow", "Primordial Eight Trigrams Art", {}, nil, nil, "*", nil, nil, nil, true},
+	{"ultimate_taiji_nine_palaces", "island_lotus", "island_snow", "Ultimate Taiji Nine Palaces Hook Art", {}, nil, nil, "*", nil, nil, nil, true},
+	{"heaven_lifting_hook", "island_desert", "island_desert", "Heaven-Lifting Hook", {}, nil, nil, nil, nil, nil, nil, true},
+	{"pure_yang_hooking_art", "island_volcano", "island_volcano", "Pure Yang Hooking Art", {}, nil, nil, "*", nil, nil, nil, true},
+	{"upside_down_golden_hook", "island_jungle", "island_jungle", "Upside-Down Golden Hook", {}, nil, nil, "*", nil, nil, nil, true},
 }, {}, {}
 for _, q in qt do
 	if not (q[12] or q[13]) then table.insert(qz, q[4]) end
@@ -4803,10 +4821,17 @@ local function fw()
 end
 
 local function gl(j)
+	local RK = {Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythical = 6, Divine = 7}
 	local sc = rv.SkillGachaController
 	local function on() return j.st == "Running" and ge.__FmGT == j.tk and L.Flags.gs == true end
 	while on() do
 		local k, cr = L.Flags.gr == "x10" and 10 or 1, gm[L.Flags.gk]
+		local mx, rsv = math.floor(tonumber(L.Flags.gn) or 0), tonumber(L.Flags.gv) or 0
+		local so = RK[L.Flags.gt] or 0
+		local nm0 = tostring(L.Flags.gi or ""):lower()
+		nm0 = nm0:gsub("^%s+", ""):gsub("%s+$", "")
+		if mx > 0 and (j.n or 0) >= mx then j.why = `Auto Roll Stopped: Reached {mx} Rolls` return end
+		if mx > 0 and mx - (j.n or 0) < k then k = 1 end
 		local cc = cr and md("Data", "Config", "CrateConfig").GetCrate(cr)
 		if cr and not cc then
 			j.why = "Auto Roll Failed: No Chest"
@@ -4823,6 +4848,22 @@ local function gl(j)
 			if ut and (q.storage_available or 0) < k then return nil, "Storage Full" end
 			return (d.Coin or 0) >= q.coin_cost
 		end
+		-- true nếu quay tiếp sẽ làm tiền còn lại thấp hơn mức giữ lại
+		local function rs()
+			if rsv <= 0 then return false end
+			local d = pd()
+			if cc then
+				if (((d.CrateGacha or {}).Credits or {})[cr] or 0) >= k then return false end
+				return ((cc.Currency == "Coin" and d.Coin or d.Gem) or 0) - (cc.Prices[k] or 0) < rsv
+			end
+			if ag then
+				if ((d.AuraGacha or {}).Credits or 0) >= k then return false end
+				return (d.Gem or 0) - math.ceil(ag.CostGem * k * (ag.BulkDiscount[k] or 1)) < rsv
+			end
+			local q = (ut or sc).GetQuote:Fire(k)
+			if type(q) ~= "table" or not q.ok then return false end
+			return (d.Coin or 0) - q.coin_cost < rsv
+		end
 		local af, ae = ca()
 		if ae then
 			j.why = `Auto Roll Failed: {ae}`
@@ -4832,12 +4873,16 @@ local function gl(j)
 			task.wait(5)
 			continue
 		end
+		if rs() then j.why = "Auto Roll Stopped: Currency Reserve Reached" return end
 		j.rq = true
 		while on() and fw() do task.wait(0.5) end
 		if not on() then j.rq = false return end
 		j.bz, j.rq = true, false
 		local r
 		while on() do
+			if mx > 0 and (j.n or 0) >= mx then break end
+			if mx > 0 and mx - (j.n or 0) < k then break end
+			if rs() then break end
 			local rc = ut or not (cc or ag) and sc
 			if rc then rc._requestId = (tonumber(rc._requestId) or 0) + 1 end
 			r = cc and rv.CrateGachaController.OpenPacket:Fire(cr, k) or ag and rv.AuraGachaController.Pull:Fire(k) or ut and ut.Pull:Fire(k, ut._requestId) or not (cc or ag or ut) and sc.Pull:Fire("Coin", k, sc._requestId)
@@ -4847,17 +4892,35 @@ local function gl(j)
 				if type(x) == "table" and x.reason ~= "pending" and x.reason ~= "none" then r = x; break end
 			end
 			if type(r) ~= "table" or not r.ok then break end
-			local ct, t = md("Data", "Catalog"), {}
+			local ct, t, hit = md("Data", "Catalog"), {}, nil
+			local hh = rv.rollHist()
 			for _, x in r.results or {} do
 				local sv = cc and ct.RodSkin.GetById(x.rod_skin_id) or ag and ct.Aura.GetById(x.aura_id) or ut and ct.Unit.GetById(x.unit_id) or not (cc or ag or ut) and ct.Skill.GetById(x.skill_id)
-				table.insert(t, `{sv and sv.name or x.rod_skin_id or x.aura_id or x.unit_id or x.skill_id} ({x.rarity})`)
+				local id = x.rod_skin_id or x.aura_id or x.unit_id or x.skill_id
+				local nme = sv and sv.name or id
+				table.insert(t, `{nme} ({x.rarity})`)
+				table.insert(hh, {os.date("%H:%M:%S"), nm, tostring(nme), tostring(x.rarity)})
+				if not hit and ((so > 0 and (RK[x.rarity] or 0) >= so) or (nm0 ~= "" and (tostring(id):lower():find(nm0, 1, true) or tostring(nme):lower():find(nm0, 1, true)))) then
+					hit = `{nme} ({x.rarity})`
+				end
 			end
+			while #hh > 300 do table.remove(hh, 1) end
+			rv.rollSave()
+			j.n = (j.n or 0) + k
 			j.nt = {Title = nm, Text = table.concat(t, ", ")}
+			if hit then
+				j.bz = false
+				task.wait(0.6)
+				j.why = `Auto Roll Stopped: Got {hit}`
+				return
+			end
 			task.wait(1)
 			if not ca() then break end
 		end
 		j.bz = false
 		if not on() then return end
+		if mx > 0 and (j.n or 0) >= mx then j.why = `Auto Roll Stopped: Reached {mx} Rolls` return end
+		if rs() then j.why = "Auto Roll Stopped: Currency Reserve Reached" return end
 		if type(r) ~= "table" then
 			j.why = "Auto Roll Failed: No Response"
 			return
@@ -5316,6 +5379,10 @@ fql.b = tz:Label({Text = fql.bt})
 tz:Section({Name = "Raid (Today)"})
 fql.rt = `Rq{game:GetService("HttpService"):GenerateGUID(false)}`
 fql.r = tz:Label({Text = fql.rt})
+tz:Section({Name = "Gacha Rates"})
+fql.gr = tz:Label({Text = "Loading..."})
+tz:Section({Name = "Gacha History"})
+fql.gh = tz:Label({Text = "Loading..."})
 
 local tm = gw:Tab({Name = "Misc", Icon = "four-squares-grid"})
 tm:Section({Name = "Unit"})
@@ -5339,6 +5406,10 @@ gs = tq:Toggle({Name = "Auto Roll", Flag = "gs", Callback = function(v)
 		if ge.__FmG then ge.__FmG.st = "Stopped" end
 	end
 end})
+tq:Dropdown({Name = "Stop At Rarity", Options = {"Off", "Rare", "Epic", "Legendary", "Mythical", "Divine"}, Default = "Off", Flag = "gt"})
+tq:TextBox({Name = "Stop At Item (name or id)", Placeholder = "e.g. dragon", Flag = "gi"})
+tq:TextBox({Name = "Keep Currency (stop below)", Placeholder = "0 = off", Flag = "gv"})
+tq:TextBox({Name = "Max Rolls Per Session", Placeholder = "0 = unlimited", Flag = "gn"})
 tq:Section({Name = "Skill Market"})
 tq:Dropdown({Name = "Select Skills", Options = mz, Default = {}, Multi = true, Flag = "mm"})
 mk = tq:Toggle({Name = "Auto Buy Skill Market", Flag = "ma", Callback = function(v)
@@ -6112,6 +6183,8 @@ local function iq()
 	if bblb then bblb.RichText = true end
 	if rrlb then rrlb.RichText = true end
 	fql.r:Set("Loading...")
+	fql.gr:Set("Loading...")
+	fql.gh:Set("Loading...")
 	fql.b:Set("Loading...")
 	iql:Set("Loading...")
 	rql:Set("Loading...")
@@ -6338,6 +6411,60 @@ local function iq()
 			`{vn and "Vé Hiện Có" or "Tickets Owned"}: {tkn}`,
 		}, "\n")
 	end
+	local function rt2()
+		local gk = L.Flags.gk
+		local RS, cfg, cn = game:GetService("ReplicatedStorage"), nil, nil
+		if gm[gk] then
+			cfg, cn = md("Data", "Config", "CrateConfig").GetCrate(gm[gk]), "CrateConfig"
+		else
+			local want = gk == "Aura" and "aura" or gk == "Unit" and "unit" or "skill"
+			for _, m in RS.Data.Config:GetChildren() do
+				local n = m.Name:lower()
+				if not cfg and m:IsA("ModuleScript") and n:find("gacha") and n:find(want) then
+					local ok2, t = pcall(require, m)
+					if ok2 and type(t) == "table" then cfg, cn = t, m.Name end
+				end
+			end
+		end
+		local out = {}
+		local function scan(v, path, depth)
+			if #out >= 30 then return end
+			local ks = {}
+			for k2 in pairs(v) do ks[#ks + 1] = k2 end
+			table.sort(ks, function(a, b) return tostring(a) < tostring(b) end)
+			for _, k2 in ks do
+				local x = v[k2]
+				if type(x) == "table" then
+					if depth > 0 then scan(x, `{path}{k2}.`, depth - 1) end
+				elseif type(x) == "number" or type(x) == "string" then
+					local kl = tostring(k2):lower()
+					if #out < 30 and (kl:find("rate") or kl:find("chance") or kl:find("weight") or kl:find("prob") or kl:find("pity") or kl:find("odds") or kl:find("guarantee")) then
+						out[#out + 1] = `{path}{k2} = {x}`
+					end
+				end
+			end
+		end
+		if cfg then scan(cfg, "", 3) end
+		if #out == 0 then return `{gk}: no rate fields found in game config ({cn or "no config"})` end
+		return `{gk} ({cn})\n` .. table.concat(out, "\n")
+	end
+	local function gh2()
+		local hh, cnt, tot = rv.rollHist(), {}, 0
+		for _, e in hh do
+			tot += 1
+			cnt[e[4]] = (cnt[e[4]] or 0) + 1
+		end
+		local parts = {}
+		for _, rn in {"Divine", "Mythical", "Legendary", "Epic", "Rare", "Uncommon", "Common"} do
+			if cnt[rn] then parts[#parts + 1] = `{rn} {cnt[rn]}` end
+		end
+		local lines = {`Total {tot}{#parts > 0 and " | " .. table.concat(parts, " | ") or ""}`}
+		for i = #hh, math.max(#hh - 11, 1), -1 do
+			local e = hh[i]
+			lines[#lines + 1] = `{e[1]} {e[2]}: {e[3]} ({e[4]})`
+		end
+		return table.concat(lines, "\n")
+	end
 	local function bd()
 		local seen, ids = {}, {}
 		for _, pool in md("Data", "Catalog", "Boss").Pools do
@@ -6382,6 +6509,10 @@ local function iq()
 		if ok7 and r7 then fql.b:Set(r7) end
 		local ok8, r8 = cx(rq2)
 		if ok8 and r8 then fql.r:Set(r8) end
+		local ok9, r9 = cx(rt2)
+		if ok9 and r9 then fql.gr:Set(r9) end
+		local ok10, r10 = cx(gh2)
+		if ok10 and r10 then fql.gh:Set(r10) end
 		task.wait(1)
 	end
 end
