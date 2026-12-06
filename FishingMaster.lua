@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.7.0 (2026-12-06)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.7.0"
+-- Version: v1.8.1 (2026-12-06)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.8.1"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -121,9 +121,9 @@ end
 -- [Webhook] Discord webhook (do...end: không tốn biến local cấp cao nhất)
 do
 	local g = getgenv()
-	local H = {n = {fish = 0, rare = 0, boss = 0, err = 0, roll = 0, wd = 0}, q = {}, cd = {}, t0 = os.clock(), beat = os.clock()}
+	local H = {n = {fish = 0, rare = 0, boss = 0, err = 0, roll = 0, wd = 0}, gr = {}, q = {}, cd = {}, t0 = os.clock(), beat = os.clock()}
 	g.__FmHook = H
-	H.evs = {"Rare Catch", "Boss Caught", "Gacha", "Quest Done", "Watchdog", "Error", "Stopped", "Disconnected", "Summary", "Game Update", "Satchel Full"}
+	H.evs = {"Rare Catch", "Boss Caught", "Gacha", "Quest Done", "Watchdog", "Error", "Stopped", "Disconnected", "Summary", "Game Update", "Satchel Full", "Boss Limit"}
 	H.rank = {Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythical = 6, Divine = 7, Huge = 8}
 	local js = game:GetService("HttpService")
 	local function on(ev)
@@ -179,6 +179,7 @@ do
 		local hits = {}
 		for _, x in t do
 			local rar = tostring(x):match("%(([%w ]+)%)$")
+			if rar then H.gr[rar] = (H.gr[rar] or 0) + 1 end
 			if rar and (H.rank[rar] or 0) >= (H.rank[H.F and H.F.hr or "Legendary"] or 5) then table.insert(hits, x) end
 		end
 		if #hits > 0 then
@@ -198,7 +199,10 @@ do
 		elseif m:sub(1, 22) == "[Compat] Event Missing" then
 			H.send("Game Update", "Game Update Suspected", `{m}\nThe game may have renamed an event. Check the log and update the script.`, 15105570, true, `cm{m:sub(24, 70)}`, 3600)
 		elseif m:sub(1, 12) == "[Fish] Stop:" then
+			H.why, H.whyAt = m:sub(13):gsub("^%s+", ""), os.clock()
 			H.send("Stopped", "Auto Fish Stopped", m, 16753920, true, "stop", 300)
+		elseif m:sub(1, 33) == "[Boss] Skip: Daily Reward Limit R" then
+			H.send("Boss Limit", "Boss Daily Limit Reached", m:sub(8), 15105570, false, "bl", 21600)
 		elseif m:sub(1, 15) == "[Rejoin] Kicked" and on("Disconnected") then
 			task.spawn(H.post, "Disconnected / Kicked", m, 10038562, true)
 		end
@@ -232,19 +236,41 @@ do
 		until r == 0
 		return t
 	end
-	function H.status()
+	function H.status(commit)
 		local d = pd() or {}
 		local on2 = {}
 		for _, m in H.modes do
 			if H.F and H.F[m[1]] == true then table.insert(on2, m[2]) end
 		end
-		local up = os.clock() - H.t0
-		return `Coin **{num(d.Coin)}**\nGem **{num(d.Gem)}**\nModes: {#on2 > 0 and table.concat(on2, ", ") or "None"}\nCaught {H.n.fish} | Rare+ {H.n.rare} | Boss {H.n.boss} | Rolls {H.n.roll} | Errors {H.n.err} | Watchdog {H.n.wd}\nUptime {math.floor(up / 3600)}h {math.floor(up % 3600 / 60)}m | Script {g.__FmVersion or "?"}`
+		local now = os.clock()
+		local up = now - H.t0
+		local coin = tonumber(d.Coin) or 0
+		if not H.c0 then H.c0 = coin end
+		local hrs = math.max(up / 3600, 1 / 60)
+		local out = `Coin **{num(coin)}** ({coin - H.c0 >= 0 and "+" or ""}{num(coin - H.c0)} session`
+		if H.cl then out ..= `, {coin - H.cl >= 0 and "+" or ""}{num(coin - H.cl)} since last report` end
+		out ..= `)\nGem **{num(d.Gem)}**\nModes: {#on2 > 0 and table.concat(on2, ", ") or "None"}\nCaught {H.n.fish} ({num(H.n.fish / hrs)}/h) | Rare+ {H.n.rare} | Boss {H.n.boss} | Rolls {H.n.roll} | Errors {H.n.err} | Watchdog {H.n.wd}`
+		if H.n.roll > 0 then
+			local rs = {}
+			for r, c in H.gr do table.insert(rs, {r, c}) end
+			table.sort(rs, function(a, b) return (H.rank[a[1]] or 0) > (H.rank[b[1]] or 0) end)
+			local parts = {}
+			for i = 1, math.min(#rs, 6) do parts[i] = `{rs[i][1]} {rs[i][2]}` end
+			if #parts > 0 then out ..= `\nGacha: {table.concat(parts, ", ")}` end
+		end
+		if H.why then out ..= `\nLast stop: {H.why:sub(1, 120)} ({math.floor((now - H.whyAt) / 60)}m ago)` end
+		out ..= `\nUptime {math.floor(up / 3600)}h {math.floor(up % 3600 / 60)}m | Script {g.__FmVersion or "?"}`
+		if commit then H.cl = coin end
+		return out
 	end
 	task.spawn(function()
 		local nx
 		while g.__FmHook == H do
 			task.wait(10)
+			if not H.c0 then
+				local okp, dp = pcall(pd)
+				if okp and type(dp) == "table" and tonumber(dp.Coin) then H.c0, H.cl = tonumber(dp.Coin), tonumber(dp.Coin) end
+			end
 			local mn = H.F and tonumber(H.F.hm)
 			if H.F and mn == nil then mn = 60 end
 			mn = mn or 0
@@ -254,7 +280,7 @@ do
 				nx = os.clock() + math.max(mn, 5) * 60
 			elseif os.clock() >= nx then
 				nx = os.clock() + math.max(mn, 5) * 60
-				local ok, t = pcall(H.status)
+				local ok, t = pcall(H.status, true)
 				H.send("Summary", "Status", ok and t or `Status Error: {t}`, 3447003)
 			end
 		end
@@ -1182,18 +1208,43 @@ local function tr(f)
 	local hd = f.hf and f.hf() and not f.bu
 	local mv, sp = hd and hv or go, hd and Vector3.new(np.X, math.max(6, np.Y - 9.95), np.Z) or aq(c, np, o.Position)
 	local w, we, s
-	for _ = 1, 3 do
+	local left0 = zb(f.sr(), f.kp())
+	local lastLeft, stall = left0, 0
+	for i = 1, 8 do
 		w, we = mv(f, sp, hd and Vector3.new(o.LookVector.X, 0, o.LookVector.Z).Unit or Vector3.new(np.X - sp.X, 0, np.Z - sp.Z).Unit, math.min(sp.Y, 10))
 		if hd and not w and f.st == "Running" then zx(`[Hidden] Sell Move Failed: {we or "Unknown"}`) end
 		if not w or f.st ~= "Running" then break end
-		task.wait(0.5)
+		task.wait(i == 1 and 0.5 or 1)
 		s = rv.SellController:SellAll()
-		zx(`[Sell] SellAll Answer {tostring(s)}`)
+		task.wait(0.3)
+		local left, _, cr = zb(f.sr(), f.kp()), lc()
+		zx(`[Sell] SellAll Answer {tostring(s)} | Try {i} | Left {left}/{left0} | Dist {cr and math.floor(((cr.Position - np) * Vector3.new(1, 0, 1)).Magnitude) or "?"} Dy {cr and math.floor(cr.Position.Y - np.Y) or "?"}`)
 		if s ~= 1 then break end
+		stall = left < lastLeft and 0 or stall + 1
+		lastLeft = left
+		if stall == 1 then task.wait(2) end
+		if stall >= 2 then break end
+	end
+	if s == 1 and zb(f.sr(), f.kp()) < left0 then
+		zx("[Sell] Partial: Sold Some, Answer 1 Remains, Continue Next Round")
+		s = 0
 	end
 	local uo, ue = uk(hl)
 	if f.st == "Running" and not sw then mv(f, hd and f.hp and f.hi == rv.IslandRegionController:GetCurrentIslandId() and f.hp or o.Position, Vector3.new(o.LookVector.X, 0, o.LookVector.Z).Unit, math.min(sp.Y, 10)) end
 	if sw then f.rp = true end
+	do
+		local _, cr = lc()
+		if cr and cr.Position.Y > 300 and f.st == "Running" then
+			local gp = ut(cr.Position)
+			if gp then
+				mo(gp, 1e6)
+				task.wait(0.2)
+				zx(`[Sell] Recovered From Hover | {zn(gp)}`)
+			else
+				zx(`[Sell] Still High At {zn(cr.Position)}, No Ground Below`)
+			end
+		end
+	end
 	zx(`[Sell] End | Answer {tostring(s)} | Move {w and "Ok" or we or "Stopped"} | Unlock {uo and "Ok" or ue}`)
 	if f.st ~= "Running" then return nil, nil end
 	if not uo then return nil, ue end
