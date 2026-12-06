@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.8.2 (2026-12-06)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.8.2"
+-- Version: v1.9.0 (2026-12-06)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.9.0"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -227,7 +227,7 @@ do
 			end
 		end
 	end)
-	H.modes = {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"rw", "Rainbow Boss"}, {"tk", "Auto Raid"}, {"qa", "Rod Quest"}, {"ka", "Skill Quest"}, {"ya", "Soul Quest"}, {"dq", "Daily Quest"}, {"au", "Newest Island"}, {"as", "Auto Sell"}, {"ua", "Delete Unit"}, {"xa", "Delete Aura"}, {"gs", "Auto Roll"}, {"ma", "Skill Market"}, {"rb", "Buy Rod"}, {"ai", "Auto Island"}, {"zy", "Safe"}, {"hf", "Hidden Fishing"}}
+	H.modes = {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"ib", "Island Boss"}, {"rw", "Rainbow Boss"}, {"tk", "Auto Raid"}, {"qa", "Rod Quest"}, {"ka", "Skill Quest"}, {"ya", "Soul Quest"}, {"dq", "Daily Quest"}, {"au", "Newest Island"}, {"as", "Auto Sell"}, {"ua", "Delete Unit"}, {"xa", "Delete Aura"}, {"gs", "Auto Roll"}, {"ma", "Skill Market"}, {"rb", "Buy Rod"}, {"ai", "Auto Island"}, {"zy", "Safe"}, {"hf", "Hidden Fishing"}}
 	local function num(n)
 		local t = tostring(math.floor(tonumber(n) or 0))
 		local r
@@ -3262,9 +3262,19 @@ local function ss(f)
 		local _, mi, _, nd = f.tq()
 		tm = nd and mi
 	end
-	local fi = not bp and (lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or nu or tm or nl or f.fi())
+	local ibi, ibb
+	if not bp and f.ib() then
+		local okb, i1, i2 = pcall(f.bi)
+		if okb then
+			ibi, ibb = i1, i2
+			if ibi then zv(f, "ib", `{ibi}{ibb}`, `[IslandBoss] Target {ibb} On {ibi} | Chance Per Catch {tostring(((md("Data", "Catalog", "Boss").IslandPools or {})[ibi] or {}).chance)}`) end
+		else
+			zv(f, "ibe", tostring(i1), `[IslandBoss] Error: {i1}`)
+		end
+	end
+	local fi = not bp and (lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or nu or tm or nl or ibi or f.fi())
 	if fi and ic() ~= fi then
-		zx(`[Fish] Go To {fi} For {lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
+		zx(`[Fish] Go To {fi} For {lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or ibi and `Island Boss {ibb}` or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
 		if not ul(fi) then return "Auto Fish Failed: Island Locked" end
 		local ok, e = ti(f, fi, f.bk())
 		if not ok then return nil, e end
@@ -4462,6 +4472,22 @@ local function fs()
 	function f.sr() return L.Flags.sr or {} end
 	function f.fi() return ix[L.Flags.fi] end
 	function f.ab() return L.Flags.ab == true end
+	function f.ib() return L.Flags.ib == true end
+	-- Boss đảo còn thiếu: Catalog.Boss.IslandPools (xác suất mỗi lần câu ở đảo đó), "thiếu" = chưa có trong pd().DiscoveredFish.
+	-- Trả về island_id, boss_id. Bỏ qua boss ở OverseasBosses (celestial, raid) và đảo chưa mở. Ưu tiên đảo đang đứng.
+	function f.bi()
+		local cf = md("Data", "Catalog", "Boss")
+		local seen = pd().DiscoveredFish or {}
+		local bi, bb
+		for isl, e in cf.IslandPools or {} do
+			for _, x in (type(e) == "table" and e.id) and {e} or (type(e) == "table" and e or {}) do
+				if type(x) == "table" and type(x.id) == "string" and not seen[x.id] and not (cf.OverseasBosses or {})[x.id] and x.id ~= "celestial_rainbow" and ul(isl) then
+					if not bi or isl == ic() or (bi ~= ic() and isl < bi) then bi, bb = isl, x.id end
+				end
+			end
+		end
+		return bi, bb
+	end
 	function f.hf() return L.Flags.hf == true end
 	function f.dq() return L.Flags.dq == true end
 	function f.rn()
@@ -5675,6 +5701,7 @@ ft = gt:Toggle({Name = "Auto Fish", Flag = "af", Callback = function(v)
 	end
 end})
 gt:Toggle({Name = "Auto Boss", Flag = "ab"})
+gt:Toggle({Name = "Auto Island Boss", Flag = "ib"})
 
 do
 	local qq, qb, kz = {}, {qa = "Auto Rod Quest", ka = "Auto Skill Quest", au = "Auto Newest Island", dq = "Auto Daily Quest", ya = "Auto Soul Quest", tk = "Auto Raid", rw = "Auto Rainbow Boss"}, {}
@@ -6045,7 +6072,7 @@ local function zp()
 	return true
 end
 
-local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
@@ -6240,7 +6267,7 @@ end
 lgp()
 gr = true
 do
-	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
+	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"ib", "Auto Island Boss"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
 	ge.__FmCw = zc
 	task.spawn(function()
 		local lv, nx = {}, 0
