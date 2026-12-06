@@ -44,6 +44,8 @@ local function zx(t, nw)
 		getgenv().__FmLq = g
 	end
 	local m, ts = (tostring(t):gsub("%s*\n%s*", " <- ")), os.date("%Y-%m-%d %H:%M:%S")
+	local hk = getgenv().__FmHook
+	if hk and hk.log then pcall(hk.log, m) end
 	local la = g.pq[#g.pq]
 	if la and la[2] == m then
 		la[1], la[3] = ts, la[3] + 1
@@ -77,6 +79,111 @@ local function zx(t, nw)
 	if g.dt then return end
 	g.dt = true
 	task.delay(2, wr)
+end
+
+-- [Webhook] Discord webhook (do...end: không tốn biến local cấp cao nhất)
+do
+	local g = getgenv()
+	local H = {n = {fish = 0, rare = 0, boss = 0, err = 0}, q = {}, cd = {}, t0 = os.clock()}
+	g.__FmHook = H
+	H.evs = {"Rare Catch", "Boss Caught", "Error", "Stopped", "Disconnected", "Summary"}
+	H.rank = {Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythical = 6, Divine = 7, Huge = 8}
+	local js = game:GetService("HttpService")
+	local function on(ev)
+		local e = H.F and H.F.he
+		return type(e) == "table" and table.find(e, ev) ~= nil
+	end
+	function H.post(title, desc, color, ping)
+		local u = H.F and H.F.hu
+		u = type(u) == "string" and (u:gsub("%s", "")) or ""
+		if not (u:match("^https://discord%.com/api/webhooks/%d+/[%w_%-]+") or u:match("^https://discordapp%.com/api/webhooks/%d+/[%w_%-]+")) then
+			return false, "Invalid Webhook URL"
+		end
+		local rq = request or http_request or (type(http) == "table" and http.request)
+		if type(rq) ~= "function" then return false, "No Request Function" end
+		local pid = ping and H.F and tostring(H.F.hp or ""):match("^%d+$")
+		local body = js:JSONEncode({
+			username = "FishingMaster",
+			content = pid and `<@{pid}>` or nil,
+			allowed_mentions = {parse = {}, users = pid and {pid} or {}},
+			embeds = {{title = title, description = tostring(desc):sub(1, 1800), color = color or 3447003, footer = {text = `{lp.Name} | {game.JobId:sub(1, 8)}`}, timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")}},
+		})
+		local ok, r = pcall(rq, {Url = u, Method = "POST", Headers = {["Content-Type"] = "application/json"}, Body = body})
+		if not ok then return false, tostring(r):sub(1, 80) end
+		local sc = type(r) == "table" and (r.StatusCode or r.Status_Code)
+		if sc == 429 then return false, "Rate Limited" end
+		if sc ~= 200 and sc ~= 204 then return false, `Http {sc or "No Response"}` end
+		return true
+	end
+	function H.send(ev, title, desc, color, ping, key, sec)
+		if not on(ev) then return end
+		if key then
+			local now = os.clock()
+			if (H.cd[key] or 0) > now then return end
+			H.cd[key] = now + (sec or 60)
+		end
+		if #H.q >= 15 then return end
+		H.q[#H.q + 1] = {title, desc, color, ping}
+	end
+	function H.catch(name, fo, boss, isl)
+		H.n.fish += 1
+		local rar = fo and fo.rarity
+		local where = isl ~= "" and isl or "Sea"
+		if boss then
+			H.n.boss += 1
+			H.send("Boss Caught", "Boss Caught", `**{name}**\nIsland: {where}`, 15158332, true)
+		elseif rar and (H.rank[rar] or 0) >= (H.rank[H.F and H.F.hr or "Legendary"] or 5) then
+			H.n.rare += 1
+			H.send("Rare Catch", `{rar} Catch`, `**{name}**\nIsland: {where}`, 15844367, true)
+		end
+	end
+	function H.log(m)
+		if m:sub(1, 1) ~= "[" then return end
+		if m:sub(1, 7) == "[Error]" then
+			H.n.err += 1
+			H.send("Error", "Script Error", m, 15548997, false, `err{m:sub(8, 60)}`, 600)
+		elseif m:sub(1, 12) == "[Fish] Stop:" then
+			H.send("Stopped", "Auto Fish Stopped", m, 16753920, true, "stop", 300)
+		elseif m:sub(1, 15) == "[Rejoin] Kicked" and on("Disconnected") then
+			task.spawn(H.post, "Disconnected / Kicked", m, 10038562, true)
+		end
+	end
+	task.spawn(function()
+		while g.__FmHook == H do
+			local it = table.remove(H.q, 1)
+			if it then
+				local ok, e = H.post(it[1], it[2], it[3], it[4])
+				if ok then
+					H.le = nil
+					task.wait(1.2)
+				else
+					if H.le ~= e then
+						H.le = e
+						zx(`[Webhook] Send Failed: {e}`)
+					end
+					task.wait(e == "Rate Limited" and 5 or 1)
+				end
+			else
+				task.wait(1)
+			end
+		end
+	end)
+	task.spawn(function()
+		local nx
+		while g.__FmHook == H do
+			task.wait(10)
+			local mn = tonumber(H.F and H.F.hm) or 0
+			if mn <= 0 then
+				nx = nil
+			elseif not nx then
+				nx = os.clock() + math.max(mn, 5) * 60
+			elseif os.clock() >= nx then
+				nx = os.clock() + math.max(mn, 5) * 60
+				local up = os.clock() - H.t0
+				H.send("Summary", "Session Summary", `Uptime {math.floor(up / 3600)}h {math.floor(up % 3600 / 60)}m\nCaught {H.n.fish} | Rare+ {H.n.rare} | Boss {H.n.boss} | Errors {H.n.err}`, 3447003)
+			end
+		end
+	end)
 end
 
 local function sk()
@@ -2699,6 +2806,7 @@ local function ss(f)
 	local re = s.rl and f.st == "Running" and rl(f, s, zk) or not (s.cr or s.rr) and f.st == "Running" and "Bite Timeout"
 	if uj and not uj.dn then mo(f.hp, 1e6, up) end
 	zx(`{zl} | Bite {s.id and ze(s.id) or "None"} | {s.cr and (s.cr[1] and "Caught" or "Lost") or s.rr and `Reset {s.rr}` or re or "Stopped"}{s.id and ` | HP {s.xh or "?"} / {s.xm or "?"}{s.xp == 2 and " Phase 2" or ""}` or ""} | {math.floor(os.clock() - zt)} s`)
+	if s.cr and s.cr[1] and getgenv().__FmHook then pcall(getgenv().__FmHook.catch, s.id and ze(s.id) or "?", fo, bf, ic()) end
 	if bf and not (s.cr and s.cr[1]) then
 		f.bl = os.clock() + 180
 		zx(`[Boss] Fight Ended Without Catch ({s.rr or "No Reset"}), Lockout 180 s`)
@@ -5770,6 +5878,22 @@ ts:Button({Name = "FPS Booster", Callback = function()
 	local ok, e = zp()
 	gw:Notify({Title = "FPS Booster", Text = ok and "On Until Rejoin" or e})
 end})
+ts:Section({Name = "Discord Webhook"})
+do
+	local H = getgenv().__FmHook
+	H.F = L.Flags
+	ts:TextBox({Name = "Webhook URL", Placeholder = "https://discord.com/api/webhooks/...", Flag = "hu"})
+	ts:TextBox({Name = "Ping User ID", Placeholder = "optional", Flag = "hp"})
+	ts:Dropdown({Name = "Webhook Min Rarity", Options = ra, Default = "Legendary", Flag = "hr"})
+	ts:Dropdown({Name = "Webhook Events", Options = H.evs, Default = table.clone(H.evs), Multi = true, Flag = "he"})
+	ts:TextBox({Name = "Webhook Summary (minutes)", Placeholder = "0 = off", Flag = "hm"})
+	ts:Button({Name = "Test Webhook", Callback = function()
+		task.spawn(function()
+			local ok, e = H.post("Webhook OK", `{lp.Name} connected`, 5763719)
+			gw:Notify({Title = "Webhook", Text = ok and "Test Sent" or `Test Failed: {e}`})
+		end)
+	end})
+end
 ts:Section({Name = "Support"})
 do
 	local lt, rb = 0, ts:TextBox({Name = "Describe The Problem", Placeholder = "What Went Wrong?"})
