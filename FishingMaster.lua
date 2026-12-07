@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.13.0 (2026-12-07)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.13.0"
+-- Version: v1.15.2 (2026-12-07)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.15.2"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -1207,6 +1207,7 @@ local function tr(f)
 		zx(`[Sell] No Fish Seller Near {zn(o.Position)}`)
 		return "Auto Fish Failed: No Fish Seller"
 	end
+	f.pkt = 0
 	local hl, e = lk(f.sr(), f.kp())
 	zx(`[Sell] Start | Seller {zn(np)} | Table {hint and zn(hint) or "None"} | Rarity {table.concat(f.sr(), "/")} | Locked To Keep {#hl}{e and ` | {e}` or ""}`)
 	if e then
@@ -1951,6 +1952,38 @@ local function wx(f, id)
 		wc(true)
 		local arrived = false
 		local pk = md("Data", "Packets", "FastTravelPackets").TravelToIsland
+		-- (v1.15.1) Thử nghiệm: cổng Fast Travel có ProximityPrompt MaxDist 12, nên đứng sát cổng của đảo hiện tại trước khi gửi packet.
+		-- Thử tối đa 2 lần liên tiếp; nếu vẫn không tới đảo thì bỏ bước này (f.ftn >= 2) và chạy như cũ.
+		local function ftn()
+			local cur = ic()
+			if cur == "" or (f.ftn or 0) >= 2 then return nil end
+			local _, r = lc()
+			if not r then return nil end
+			local tgt
+			for _, x in game:GetService("CollectionService"):GetTagged("Interactive") do
+				if x:GetAttribute("InteractiveId") == "fast_travel" and x:FindFirstAncestor(cur) then
+					local pr = x:FindFirstChildWhichIsA("ProximityPrompt", true)
+					local a = pr and pr.Parent or x
+					local p = a:IsA("BasePart") and a.Position or a:IsA("Model") and a:GetPivot().Position
+					if p and (not tgt or (p - r.Position).Magnitude < (tgt - r.Position).Magnitude) then tgt = p end
+				end
+			end
+			if not tgt then return nil end
+			local d = math.floor((r.Position - tgt).Magnitude)
+			if d <= 8 then return nil, d end
+			if cj then cj:Stop() end
+			local cf = CFrame.new(tgt + Vector3.new(0, 3, 4))
+			local hb = game:GetService("RunService").Heartbeat:Connect(function()
+				if r.Parent then r.AssemblyLinearVelocity, r.CFrame = Vector3.zero, cf end
+			end)
+			task.wait(0.8)
+			return hb, d
+		end
+		local okn, hb, nd = pcall(ftn)
+		if not okn then
+			zx(`[Warp] Fast Travel Near Portal Error: {tostring(hb):sub(1, 80)}`)
+			hb, nd = nil, nil
+		end
 		local fin, st = false, nil
 		task.spawn(function()
 			local s1, r1 = pcall(function() return pk:Fire(id, 0) end)
@@ -1959,10 +1992,12 @@ local function wx(f, id)
 		end)
 		local d2 = os.clock() + 5
 		repeat task.wait(0.1) until fin or os.clock() > d2 or f.st ~= "Running"
+		if hb then hb:Disconnect() end
 		local d3 = os.clock() + (type(st) == "number" and 10 or 8)
 		repeat task.wait(0.2) until ic() == id or os.clock() > d3 or f.st ~= "Running"
 		arrived = ic() == id
-		zx(`[Warp] Fast Travel {id} | Status {rv.stName(st)} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"}`)
+		zx(`[Warp] Fast Travel {id} | Status {rv.stName(st)} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"} | Portal Dist {nd or "?"}{hb and " Moved" or ""}`)
+		if nd then f.ftn = arrived and 0 or (f.ftn or 0) + 1 end
 		if arrived then
 			task.wait(1.5)
 			wc(false, true)
@@ -3542,6 +3577,16 @@ end
 
 local function rn(f)
 	local n, k = 0, 0
+	local function qxr()
+		local now = os.clock()
+		for id, t in f.qxe or {} do
+			if now > t then
+				rawset(f.qx, id, nil)
+				f.qxe[id] = nil
+				zx(`[Quest] Retry Allowed: {id}`)
+			end
+		end
+	end
 	-- Hồi phục theo bậc khi lỗi mềm lặp lại (v1.12.0): bậc 2 hủy phiên câu, bậc 3 hồi sinh về spawn, bậc 4+ đi lại tới đảo câu. Bậc 3+ nghỉ 120s giữa các lần.
 	local function recover(st, why)
 		zx(`[Recover] Stage {st} | Last Failure: {why}`)
@@ -3576,6 +3621,7 @@ local function rn(f)
 		f.rp = true
 	end
 	while f.st == "Running" do
+		qxr()
 		if f.fq then
 			f.st = "Stopped"
 			break
@@ -4557,7 +4603,13 @@ local function fs()
 		local dl = os.clock() + 5
 		repeat task.wait(0.1) until o.dn or os.clock() > dl
 	end
-	local f = {st = "Running", s = {cd = {}, sw = 0, bs = 0, rt = 0}, cs = {}, c = 0, rp = true, dn = false, bu = false, qx = {}, qw = {}, nq = false, zv = {sh = ""}, rx = 0, tx = 0, lx = 0, ry = 0, ir = false, rt = {}, rsk = false, rss = false, rcs = false, rbs = {}}
+	-- qx = danh sách nhiệm vụ bị bỏ qua sau lỗi; từ v1.15.0 mỗi mục tự hết hạn sau 15 phút (rn xóa) để quest không bị khóa vĩnh viễn vì một lần bị từ chối thoáng qua
+	local qxe = {}
+	local qxm = setmetatable({}, {__newindex = function(t, k, v)
+		rawset(t, k, v)
+		if v then qxe[k] = os.clock() + 900 end
+	end})
+	local f = {st = "Running", s = {cd = {}, sw = 0, bs = 0, rt = 0}, cs = {}, c = 0, rp = true, dn = false, bu = false, qx = qxm, qxe = qxe, qw = {}, nq = false, zv = {sh = ""}, rx = 0, tx = 0, lx = 0, ry = 0, ir = false, rt = {}, rsk = false, rss = false, rcs = false, rbs = {}}
 	function f.ao() return L.Flags.as == true end
 	function f.au() return L.Flags.au == true end
 	function f.qa() return L.Flags.qa == true or L.Flags.ka == true end
@@ -4580,7 +4632,88 @@ local function fs()
 			if md("Shared", "Lib", "questRules").IsCompleted(d, q[1]) then continue end
 			for u in select(2, qc(q, d, qe(q[1], cq.Id == q[1] and cq.Progress or {}))) do k[u] = true end
 		end
+		if L.Flags.pq ~= false then
+			local okp, pk = pcall(f.pk)
+			if okp and type(pk) == "table" then
+				for u in pk do k[u] = true end
+			elseif not okp then
+				zv(f, "pke", tostring(pk), `[Keep] Error: {pk}`)
+			end
+		end
 		return k
+	end
+	-- Giữ cá cho nhiệm vụ chưa xong (v1.14.0), kể cả khi tính năng quest tương ứng đang tắt: fishAny (ví dụ 5 boss khác loài) và namedFish (cá chỉ định + cân nặng tối thiểu).
+	-- Chỉ giữ đúng số lượng cần (cá nặng nhất cho fishAny, cá nhẹ nhất đủ điều kiện cho namedFish). Kết quả được lưu 15s để vòng bán không phải quét lại.
+	function f.pk()
+		if f.pkc and os.clock() < (f.pkt or 0) then return f.pkc end
+		local out, d = {}, pd()
+		local ct, data = md("Data", "Catalog"), md("Data", "Config", "QuestConfig").Data or {}
+		local qr = md("Shared", "Lib", "questRules")
+		local books, fishes = (d.Inventory or {}).Books or {}, (d.Inventory or {}).Fishes or {}
+		local meta = {}
+		local function fo(id)
+			local m = meta[id]
+			if m == nil then
+				m = ct.Fish.GetById(id) or false
+				meta[id] = m
+			end
+			return m
+		end
+		local function done(id, c)
+			if c.repeatable then
+				local b = (c.reward or {}).book
+				return b ~= nil and (tonumber(books[b]) or 0) > 0
+			end
+			local okc, r = pcall(qr.IsCompleted, d, id)
+			return okc and r == true
+		end
+		local total = 0
+		for id, c in data do
+			local il = type(c) == "table" and type(c.requires) == "table" and c.requires.island
+			if type(c) == "table" and (c.fishAny or c.namedFish) and (not il or ul(il)) and not done(id, c) then
+				local got = 0
+				local fa = c.fishAny
+				if type(fa) == "table" then
+					local cand = {}
+					for u, x in fishes do
+						local f2 = fo(x.fishId)
+						local w = tonumber(x.weight) or 0
+						if f2 and (not fa.kind or f2.kind == fa.kind) and (not fa.rarity or f2.rarity == fa.rarity) and (not fa.minWeight or w >= fa.minWeight) and (not fa.minWeightExclusive or w > fa.minWeightExclusive) then
+							cand[#cand + 1] = {u, x.fishId, w}
+						end
+					end
+					table.sort(cand, function(a, b) return a[3] > b[3] end)
+					local sp = {}
+					for _, e in cand do
+						if got >= (fa.count or 1) then break end
+						if not (fa.distinct and sp[e[2]]) then
+							sp[e[2]] = true
+							out[e[1]] = true
+							got += 1
+						end
+					end
+				end
+				for fid, need in c.namedFish or {} do
+					local mw = (c.namedFishMinWeight or {})[fid] or 0
+					local cand = {}
+					for u, x in fishes do
+						local w = tonumber(x.weight) or 0
+						if x.fishId == fid and (c.namedFishStrictWeight and w > mw or not c.namedFishStrictWeight and w >= mw) then cand[#cand + 1] = {u, w} end
+					end
+					table.sort(cand, function(a, b) return a[2] < b[2] end)
+					for i = 1, math.min(need, #cand) do
+						out[cand[i][1]] = true
+						got += 1
+					end
+				end
+				if got > 0 then
+					total += got
+					zv(f, "pk" .. id, tostring(got), `[Keep] {id}: {got} Fish Protected From Selling`)
+				end
+			end
+		end
+		f.pkc, f.pkt = out, os.clock() + 15
+		return out
 	end
 	function f.sr() return L.Flags.sr or {} end
 	function f.fi() return ix[L.Flags.fi] end
@@ -5889,6 +6022,7 @@ end
 gt:Section({Name = "Sell"})
 gt:Dropdown({Name = "Sell Rarity", Options = ra, Default = {}, Multi = true, Flag = "sr"})
 gt:Toggle({Name = "Auto Sell", Flag = "as"})
+gt:Toggle({Name = "Keep Quest Fish", Default = true, Flag = "pq"})
 
 local tz, qtx = gw:Tab({Name = "Status", Icon = "trophy"}), `Iq{game:GetService("HttpService"):GenerateGUID(false)}`
 tz:Section({Name = "Island Quest"})
@@ -6214,7 +6348,7 @@ local function zp()
 	return true
 end
 
-local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
