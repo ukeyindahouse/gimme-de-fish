@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.15.2 (2026-12-07)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.15.2"
+-- Version: v1.17.0 (2026-12-07)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.17.0"
 
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -189,8 +189,19 @@ do
 		end
 	end
 	function H.quest(title, detail)
+		H.ql = H.ql or {}
+		H.ql[#H.ql + 1] = `{title}: {tostring(detail)}`
 		H.send("Quest Done", `Quest Done: {title}`, tostring(detail), 5763719)
 	end
+	-- (v1.16.0) Gợi ý khi cùng một lỗi lặp >= 5 lần: gửi webhook "Error" kèm cách đọc (cooldown 30 phút mỗi loại)
+	H.hc = {}
+	H.hints = {
+		{"Spawn Not Set", "OutOfRange", "Server cho là đứng quá xa NPC đặt spawn. Xem dòng `Before Set Spawn | Dist To NPC`: nhỏ nghĩa là server chưa thấy vị trí mới, lớn nghĩa là tới sai NPC."},
+		{"Sell Status", "OutOfRange", "Đứng quá xa người bán khi bán cá. Xem dòng `[Sell] SellAll Answer ... | Dist`."},
+		{"Arrived No", "Fast Travel", "Fast Travel không tới được đảo. Xem dòng `FT Param` và `Status`; nghi do tham số hoặc đứng xa cổng."},
+		{"Sell Status", "NoPass", "Server trả NoPass khi bán (có thể thiếu gamepass hoặc điều kiện bán); chưa rõ chi tiết, xem các dòng `[Sell]` quanh đó."},
+		{"Reset NotInRegion", nil, "Điểm quăng nằm ngoài vùng câu của đảo; thử đổi đảo/điểm câu hoặc kiểm tra vị trí nhân vật."},
+	}
 	function H.log(m)
 		local p7 = m:sub(1, 7)
 		if p7 ~= "[State]" and p7 ~= "[Config" and p7 ~= "[Webhoo" then H.beat = os.clock() end
@@ -207,6 +218,17 @@ do
 			H.send("Boss Limit", "Boss Daily Limit Reached", m:sub(8), 15105570, false, "bl", 21600)
 		elseif m:sub(1, 15) == "[Rejoin] Kicked" and on("Disconnected") then
 			task.spawn(H.post, "Disconnected / Kicked", m, 10038562, true)
+		else
+			for _, h in H.hints do
+				if m:find(h[1], 1, true) and (not h[2] or m:find(h[2], 1, true)) then
+					H.hc[h[1]] = (H.hc[h[1]] or 0) + 1
+					if H.hc[h[1]] >= 5 then
+						H.hc[h[1]] = 0
+						H.send("Error", `Repeated: {h[1]}`, `{h[3]}\n\n{m:sub(1, 200)}`, 15105570, false, `hint{h[1]}`, 1800)
+					end
+					break
+				end
+			end
 		end
 	end
 	task.spawn(function()
@@ -457,7 +479,9 @@ do
 				end
 				local _, fs, ar = msg:match("%[Warp%] Fast Travel (%S+) | Status (%S+) | Arrived (%a+)")
 				if fs then
-					bump(fast, "Status " .. fs .. " / Arrived " .. ar, n)
+					local pdist = msg:match("Portal Dist (%S+)")
+					local pst = not pdist and "Portal (log cũ)" or pdist == "?" and "Portal ?" or msg:find("Portal Dist %S+ Moved") and "Moved Near Portal" or "Already Near Portal"
+					bump(fast, "Status " .. fs .. " / Arrived " .. ar .. " / " .. pst, n)
 				end
 				if msg:find("Fast Travel Failed", 1, true) then
 					fastFailed += n
@@ -879,12 +903,19 @@ rawset(rv, "stName", function(n)
 		for _, m in game:GetService("ReplicatedStorage").Data.Enums:GetChildren() do
 			if m:IsA("ModuleScript") then
 				local ok2, t = pcall(require, m)
-				if ok2 and type(t) == "table" and t.Ok ~= nil then
-					for k, v in pairs(t) do
-						if v == n and type(k) == "string" then
-							local nm = m.Name:lower()
-							table.insert((nm:find("spawn") or nm:find("travel") or nm:find("island")) and pri or oth, `{m.Name}.{k}`)
+				if ok2 and type(t) == "table" then
+					local nm = m.Name:lower()
+					local function scan(tb, pre)
+						for k, v in pairs(tb) do
+							if v == n and type(k) == "string" then
+								table.insert((nm:find("spawn") or nm:find("travel") or nm:find("island")) and pri or oth, `{m.Name}.{pre}{k}`)
+							end
 						end
+					end
+					if t.Ok ~= nil then scan(t, "") end
+					-- (v1.15.4) enum lồng (ví dụ SpawnEnums.SetSpawnStatus, SellEnums.Status): chỉ nhận bảng con có khóa Ok
+					for k2, sub in pairs(t) do
+						if type(k2) == "string" and type(sub) == "table" and sub.Ok ~= nil then scan(sub, k2 .. ".") end
 					end
 				end
 			end
@@ -1257,7 +1288,9 @@ local function tr(f)
 		task.wait(0.3)
 		local left, _, cr = zb(f.sr(), f.kp()), lc()
 		zx(`[Sell] SellAll Answer {tostring(s)} | Try {i} | Left {left}/{left0} | Dist {cr and math.floor(((cr.Position - np) * Vector3.new(1, 0, 1)).Magnitude) or "?"} Dy {cr and math.floor(cr.Position.Y - np.Y) or "?"}`)
-		if s ~= 1 then break end
+		-- (v1.17.0) SellEnums.Status: 1 = OutOfRange (đứng lại chỗ rồi thử tiếp), 8 = Busy (chờ rồi thử tiếp); mã khác dừng
+		if s ~= 1 and s ~= 8 then break end
+		if s == 8 then task.wait(1.5) end
 		stall = left < lastLeft and 0 or stall + 1
 		lastLeft = left
 		if stall == 1 then task.wait(2) end
@@ -1271,7 +1304,7 @@ local function tr(f)
 		hold = nil
 	end
 	if not okl then error(erl, 0) end
-	if s == 1 and zb(f.sr(), f.kp()) < left0 then
+	if (s == 1 or s == 8) and zb(f.sr(), f.kp()) < left0 then
 		zx("[Sell] Partial: Sold Some, Answer 1 Remains, Continue Next Round")
 		s = 0
 	end
@@ -1296,7 +1329,7 @@ local function tr(f)
 	if not uo then return nil, ue end
 	if not w then return nil, we or "Move Failed" end
 	if s == 3 then return "Auto Fish Failed: Satchel Full" end
-	if s ~= 0 then return nil, `Sell Status {s}` end
+	if s ~= 0 then return nil, `Sell Status {rv.stName(s)}` end
 	return nil, nil
 end
 
@@ -1839,6 +1872,7 @@ local function wy(f, id, mp, h, o)
 	local d0 = os.clock() + 3
 	repeat task.wait() until rg or os.clock() > d0 or f.st ~= "Running"
 	o.rc:Disconnect()
+	local npp = mp
 	do
 		local live
 		local CS = game:GetService("CollectionService")
@@ -1875,7 +1909,11 @@ local function wy(f, id, mp, h, o)
 			cf = CFrame.new(live + Vector3.new(4, 3, 0))
 			task.wait(0.5)
 		end
+		npp = live or mp
 	end
+	-- (v1.15.4) Spawn Not Set (2) = OutOfRange dù tự báo ~4 stud: chờ server nhận vị trí rồi ghi khoảng cách thực
+	task.wait(0.7)
+	zx(`[Warp] {id} | Before Set Spawn | Dist To NPC {r.Parent and math.floor((r.Position - npp).Magnitude) or "?"}`)
 	local dl, na = os.clock() + 9, 0
 	local spk = md("Data", "Packets", "SpawnPackets").SetSpawnAtUnlockNPC
 	local lx2
@@ -1904,6 +1942,14 @@ local function wy(f, id, mp, h, o)
 			local d5 = os.clock() + 1.5
 			repeat task.wait(0.1) until (pd() or {}).SpawnIsland == id or os.clock() > d5 or f.st ~= "Running"
 			if (pd() or {}).SpawnIsland == id then ok = true end
+		end
+		-- (v1.17.0) SetSpawnStatus: 1 NotReady (chờ), 2 OutOfRange (dịch sát NPC hơn rồi thử lại), 3 Locked (không thử nữa)
+		if not ok and lx == 3 then break end
+		if not ok and lx == 2 then
+			cf = CFrame.new(npp + Vector3.new(2, 3, 0))
+			task.wait(0.8)
+		elseif not ok and lx == 1 then
+			task.wait(1.5)
 		end
 		if not ok and na >= 3 then break end
 		if not ok then task.wait(0.3) end
@@ -1986,8 +2032,14 @@ local function wx(f, id)
 		end
 		local fin, st = false, nil
 		task.spawn(function()
-			local s1, r1 = pcall(function() return pk:Fire(id, 0) end)
+			-- (v1.15.4) SpyWarp: game gửi tham số thứ 2 kiểu boolean (true -> 3, rồi false -> 0 và tới đảo); trước đây script gửi số 0
+			local s1, r1 = pcall(function() return pk:Fire(id, false) end)
 			st = s1 and r1 or ("err:" .. tostring(r1):sub(1, 60))
+			if s1 and type(r1) == "number" and r1 ~= 0 then
+				local s2, r2 = pcall(function() return pk:Fire(id, true) end)
+				zx(`[Warp] FT Param {id} | Fire(false) {rv.stName(r1)} | Fire(true) {s2 and rv.stName(r2) or "err"}`)
+				if s2 and r2 == 0 then st = r2 end
+			end
 			fin = true
 		end)
 		local d2 = os.clock() + 5
@@ -2833,6 +2885,18 @@ local function uz(f, q, ac)
 		return true
 	end
 	if getgenv().__FmHook then pcall(getgenv().__FmHook.quest, tt, q[1]) end
+	if f.off and not iu then
+		local okc2, why = pcall(function()
+			local d3 = pd()
+			if q[9] then
+				if #qk(d3, f.ys()) == 0 then return "ya" end
+			else
+				local sel = f.qs()
+				if sel and md("Shared", "Lib", "questRules").IsCompleted(d3, sel[1]) then return L.Flags.ka == true and "ka" or "qa" end
+			end
+		end)
+		if okc2 and why then f.off(why, `{tt} Done, Switch Off`) end
+	end
 	if q[1] == "taiji_hooking_art_v2" then
 		f.qx[q[1]] = true
 		local d2 = pd()
@@ -3225,29 +3289,30 @@ local function ss(f)
 		return nil
 	end
 	-- Island Boss (v1.9.1): tính sớm và ưu tiên trên quest/daily/Newest Island/Farm Island; chỉ nhường boss thời tiết và Raid.
-	local ibi, ibb
+	local ibi, ibb, ibl, ibbl
+	if bp and f.ib() then zv(f, "ibp", "1", "[IslandBoss] Waiting: Weather Boss Or Raid Has Priority") end
 	if not bp and f.ib() then
 		local G = getgenv and getgenv() or _G
 		local okb, i1, i2, i3 = pcall(f.bi)
 		if okb then
-			ibi, ibb = i1, i2
-			if ibi then
+			-- (v1.16.0) Island Boss Priority = "After Quests": chỉ chọn boss đảo khi không có quest/daily/đảo mới nào cần đi (xem trước dòng `local fi`)
+			if i1 and L.Flags.ip == "After Quests" then ibl, ibbl = i1, i2 elseif i1 then ibi, ibb = i1, i2 end
+			if i1 then
 				G.__FmIBt = G.__FmIBt or {}
-				G.__FmIBt[ibb] = true
-				zv(f, "ib", `{ibi}{ibb}`, `[IslandBoss] Target {ibb} On {ibi} | Chance Per Catch {tostring(((md("Data", "Catalog", "Boss").IslandPools or {})[ibi] or {}).chance)} | Now On {ic() ~= "" and ic() or "Sea"}`)
+				G.__FmIBt[i2] = true
+				zv(f, "ib", `{i1}{i2}`, `[IslandBoss] Target {i2} On {i1} | Priority {L.Flags.ip == "After Quests" and "After Quests" or "First"} | Chance Per Catch {tostring(((md("Data", "Catalog", "Boss").IslandPools or {})[i1] or {}).chance)} | Now On {ic() ~= "" and ic() or "Sea"}`)
 			elseif (i3 or 0) > 0 then
 				zv(f, "ib", "locked", `[IslandBoss] Waiting: {i3} Missing Boss On Locked Island, Back To Normal Farm`)
 			else
-				zv(f, "ib", "done", "[IslandBoss] Done: All Island Bosses Collected, Back To Normal Farm")
+				zv(f, "ib", "done", "[IslandBoss] Done: All Island Bosses Reached Daily Limit (3/3), Back To Normal Farm Until Reset")
 				local names = {}
 				for id in G.__FmIBt or {} do table.insert(names, ze(id)) end
 				table.sort(names)
 				G.__FmIBt = nil
 				pcall(function()
 					local Hk = G.__FmHook
-					if Hk and #names > 0 then Hk.send("Island Boss", "Island Boss Done", `Collected: **{table.concat(names, ", ")}**\nAuto Island Boss turned off.`, 5763719, true, "ibd", 60) end
+					if Hk and #names > 0 then Hk.send("Island Boss", "Island Boss Daily Done", `Daily limit reached (3/3): **{table.concat(names, ", ")}**\nBack to normal farm; Auto Island Boss resumes after the daily reset.`, 5763719, true, "ibd", 60) end
 				end)
-				if G.__FmIBT then pcall(function() G.__FmIBT:Set(false) end) end
 			end
 		else
 			zv(f, "ibe", tostring(i1), `[IslandBoss] Error: {i1}`)
@@ -3376,6 +3441,7 @@ local function ss(f)
 		local _, mi, _, nd = f.tq()
 		tm = nd and mi
 	end
+	if not ibi and ibl and not bp and not (lu or rc or (da and da.Template ~= "" and da.IslandId ~= "") or (yq and yq[8]) or hqi or nu or tm or nl) then ibi, ibb = ibl, ibbl end
 	local fi = not bp and (ibi or lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or hqi or nu or tm or nl or f.fi())
 	if fi and ic() ~= fi then
 		zx(`[Fish] Go To {fi} For {ibi and `Island Boss {ibb}` or lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or hqi and "Island Quest Hard" or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
@@ -4719,6 +4785,14 @@ local function fs()
 	function f.fi() return ix[L.Flags.fi] end
 	function f.ab() return L.Flags.ab == true end
 	function f.ib() return L.Flags.ib == true end
+	-- (v1.16.0) Tự tắt công tắc khi việc đã xong: ghi log + webhook "Quest Done" (công tắc lưu ở getgenv().__FmTog / __FmIBT)
+	function f.off(key, why)
+		local G = getgenv and getgenv() or _G
+		local t = (G.__FmTog or {})[key]
+		if t then pcall(function() t:Set(false) end) end
+		zx(`[AutoOff] {key}: {why}`)
+		pcall(function() if G.__FmHook then G.__FmHook.quest("Auto Off", `{key}: {why}`) end end)
+	end
 	-- Boss đảo còn thiếu: Catalog.Boss.IslandPools (xác suất mỗi lần câu ở đảo đó), "thiếu" = chưa có trong pd().DiscoveredFish.
 	-- Trả về island_id, boss_id. Bỏ qua boss ở OverseasBosses (celestial, raid) và đảo chưa mở. Ưu tiên đảo đang đứng.
 	function f.bi()
@@ -4727,10 +4801,14 @@ local function fs()
 		local bi, bb, lk = nil, nil, 0
 		for isl, e in cf.IslandPools or {} do
 			for _, x in (type(e) == "table" and e.id) and {e} or (type(e) == "table" and e or {}) do
-				if type(x) == "table" and type(x.id) == "string" and not seen[x.id] and not (cf.OverseasBosses or {})[x.id] and x.id ~= "celestial_rainbow" and not ul(isl) then
+				if type(x) == "table" and type(x.id) == "string" then
+					local _, used = rv.bossFull(x.id)
+					zv(f, "ibc" .. isl, `{math.floor(used or 0)}{ul(isl) and 1 or 0}`, `[IslandBoss] Check {x.id} On {isl} | Today {math.floor(used or 0)} / 3 | Unlocked {ul(isl) and "Yes" or "No"}`)
+				end
+				if type(x) == "table" and type(x.id) == "string" and not rv.bossFull(x.id) and not (cf.OverseasBosses or {})[x.id] and x.id ~= "celestial_rainbow" and not ul(isl) then
 					lk += 1
 					zv(f, "ibl" .. isl, "locked", `[IslandBoss] Skip {x.id}: Island {isl} Locked`)
-				elseif type(x) == "table" and type(x.id) == "string" and not seen[x.id] and not (cf.OverseasBosses or {})[x.id] and x.id ~= "celestial_rainbow" then
+				elseif type(x) == "table" and type(x.id) == "string" and not rv.bossFull(x.id) and not (cf.OverseasBosses or {})[x.id] and x.id ~= "celestial_rainbow" then
 					if not bi or isl == ic() or (bi ~= ic() and isl < bi) then bi, bb = isl, x.id end
 				end
 			end
@@ -5976,6 +6054,7 @@ ft = gt:Toggle({Name = "Auto Fish", Flag = "af", Callback = function(v)
 end})
 gt:Toggle({Name = "Auto Boss", Flag = "ab"})
 ge.__FmIBT = gt:Toggle({Name = "Auto Island Boss", Flag = "ib"})
+gt:Dropdown({Name = "Island Boss Priority", Options = {"First", "After Quests"}, Default = "First", Flag = "ip"})
 gt:Toggle({Name = "Auto Island Quest (Hard)", Flag = "hq"})
 
 do
@@ -6017,6 +6096,7 @@ do
 	gt:Section({Name = "Soul"})
 	gt:Dropdown({Name = "Select Soul Quest", Options = qgz, Default = {}, Multi = true, Flag = "ys"})
 	qq.ya = gt:Toggle({Name = "Auto Soul Quest", Flag = "ya", Callback = qo("ya")})
+	ge.__FmTog = {qa = qq.qa, ka = qq.ka, ya = qq.ya}
 end
 
 gt:Section({Name = "Sell"})
@@ -6510,6 +6590,111 @@ do
 				end
 			end
 		end
+	end)
+	-- (v1.17.0) Báo cáo cuối ngày (đổi ngày UTC): coin, cá, boss, quest xong, lỗi, hạn mức boss hôm nay. Gửi qua sự kiện "Summary".
+	task.spawn(function()
+		local pf = "Ukoric/Configs/FishingMaster/DailyReport.txt"
+		task.wait(20)
+		local d0 = pd() or {}
+		local base = {fish = H.n.fish, boss = H.n.boss, rare = H.n.rare, err = H.n.err, coin = tonumber(d0.Coin) or 0, t = os.clock(), q = #(H.ql or {})}
+		local function nf(n)
+			local t, r = tostring(math.floor(math.abs(n))), nil
+			repeat
+				t, r = t:gsub("^(-?%d+)(%d%d%d)", "%1,%2")
+			until r == 0
+			return (n < 0 and "-" or "+") .. t
+		end
+		while getgenv().__FmHook == H do
+			task.wait(60)
+			local today = os.date("!%Y-%m-%d")
+			local okr, old = pcall(readfile, pf)
+			if okr and type(old) == "string" then old = old:gsub("%s", "") else old = nil end
+			if old ~= today then
+				pcall(writefile, pf, today)
+				if old and os.clock() - base.t > 600 then
+					local d = pd() or {}
+					local bl = {}
+					for id in d.BossRewards or {} do
+						local _, used = rv.bossFull(id)
+						table.insert(bl, `{ze(id)} {math.floor(used or 0)}/3`)
+					end
+					table.sort(bl)
+					local qs = {}
+					for i = base.q + 1, #(H.ql or {}) do table.insert(qs, H.ql[i]) end
+					local coin = tonumber(d.Coin) or 0
+					H.send("Summary", `Daily Report {old}`, `Coin **{nf(coin - base.coin)}** | Caught {H.n.fish - base.fish} | Rare+ {H.n.rare - base.rare} | Boss {H.n.boss - base.boss} | Errors {H.n.err - base.err}\nQuests done: {#qs > 0 and table.concat(qs, ", "):sub(1, 400) or "none"}\nBoss limit now: {#bl > 0 and table.concat(bl, ", "):sub(1, 500) or "n/a"}`, 3447003, false, "daily", 3600)
+					base = {fish = H.n.fish, boss = H.n.boss, rare = H.n.rare, err = H.n.err, coin = coin, t = os.clock(), q = #(H.ql or {})}
+				end
+			end
+		end
+	end)
+	-- (v1.17.0) So sánh bảng enum của game với lần chạy trước (EnumSig.txt): báo mã thêm/đổi/xóa sau cập nhật game.
+	task.spawn(function()
+		task.wait(14)
+		local okE, errE = pcall(function()
+			local RSv = game:GetService("ReplicatedStorage")
+			local dd = RSv:FindFirstChild("Data")
+			local en = dd and dd:FindFirstChild("Enums")
+			if not en then return end
+			local cur = {}
+			for _, m in en:GetChildren() do
+				if m:IsA("ModuleScript") then
+					local okr, t = pcall(require, m)
+					if okr and type(t) == "table" then
+						for k, v in pairs(t) do
+							if type(v) == "table" then
+								for k2, v2 in pairs(v) do
+									local tv = type(v2)
+									if tv == "number" or tv == "string" or tv == "boolean" then cur[`{m.Name}.{k}.{k2}`] = tostring(v2) end
+								end
+							else
+								local tv = type(v)
+								if tv == "number" or tv == "string" or tv == "boolean" then cur[`{m.Name}.{k}`] = tostring(v) end
+							end
+						end
+					end
+				end
+			end
+			local keys = {}
+			for k in cur do keys[#keys + 1] = k end
+			table.sort(keys)
+			if #keys == 0 then return end
+			local lines = {}
+			for _, k in keys do lines[#lines + 1] = `{k}={cur[k]}` end
+			local pf = "Ukoric/Configs/FishingMaster/EnumSig.txt"
+			local okr, old = pcall(readfile, pf)
+			pcall(writefile, pf, table.concat(lines, "\n"))
+			if not (okr and type(old) == "string" and old ~= "") then return end
+			local prev = {}
+			for line in old:gmatch("[^\n]+") do
+				local k, v = line:match("^(.-)=(.*)$")
+				if k then prev[k] = v end
+			end
+			local diff, add, rem, chg = {}, 0, 0, 0
+			for _, k in keys do
+				if prev[k] == nil then
+					add += 1
+					table.insert(diff, `+ {k}={cur[k]}`)
+				elseif prev[k] ~= cur[k] then
+					chg += 1
+					table.insert(diff, `~ {k}: {prev[k]} -> {cur[k]}`)
+				end
+			end
+			for k, v in prev do
+				if cur[k] == nil then
+					rem += 1
+					table.insert(diff, `- {k}={v}`)
+				end
+			end
+			table.sort(diff)
+			if #diff > 0 then
+				zx(`[Compat] Enum Changed: +{add} -{rem} ~{chg} | {table.concat(diff, " ; "):sub(1, 300)}`)
+				H.send("Game Update", "Game Enums Changed", `+{add} -{rem} ~{chg}\n` .. "```" .. `\n{table.concat(diff, "\n"):sub(1, 900)}\n` .. "```", 15105570, true, "enm", 3600)
+			else
+				zx(`[Compat] Enum Check: Unchanged | {#keys} Entries`)
+			end
+		end)
+		if not okE then zx(`[Compat] Enum Check Error: {tostring(errE):sub(1, 80)}`) end
 	end)
 	ts:Button({Name = "Test Webhook", Callback = function()
 		task.spawn(function()
