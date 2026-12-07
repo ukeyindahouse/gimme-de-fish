@@ -1,7 +1,7 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.17.0 (2026-12-07)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.17.0"
-
+-- Version: v1.20.1 (2026-12-07)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.20.1"
+local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
 -- Chuyển dữ liệu cũ: sao chép (không xóa) Avenoric/* sang Ukoric/*, bỏ qua file đã có
@@ -132,6 +132,13 @@ do
 		local e = H.F and H.F.hv
 		return type(e) == "table" and table.find(e, ev) ~= nil
 	end
+	-- (v1.19.0) Ping Discord chỉ với các sự kiện người dùng chọn ("Ping Events", flag hg); mặc định: các sự kiện ảnh hưởng việc treo máy
+	H.pingDef = {"Error", "Stopped", "Disconnected", "Watchdog", "Satchel Full", "Game Update"}
+	function H.pingOn(ev)
+		local e = H.F and H.F.hg
+		if type(e) ~= "table" then e = H.pingDef end
+		return table.find(e, ev) ~= nil
+	end
 	function H.post(title, desc, color, ping)
 		local u = H.F and H.F.hu
 		u = type(u) == "string" and (u:gsub("%s", "")) or ""
@@ -162,7 +169,7 @@ do
 			H.cd[key] = now + (sec or 60)
 		end
 		if #H.q >= 15 then return end
-		H.q[#H.q + 1] = {title, desc, color, ping}
+		H.q[#H.q + 1] = {title, desc, color, H.pingOn(ev)}
 	end
 	function H.catch(name, fo, boss, isl)
 		H.n.fish += 1
@@ -198,7 +205,7 @@ do
 	H.hints = {
 		{"Spawn Not Set", "OutOfRange", "Server cho là đứng quá xa NPC đặt spawn. Xem dòng `Before Set Spawn | Dist To NPC`: nhỏ nghĩa là server chưa thấy vị trí mới, lớn nghĩa là tới sai NPC."},
 		{"Sell Status", "OutOfRange", "Đứng quá xa người bán khi bán cá. Xem dòng `[Sell] SellAll Answer ... | Dist`."},
-		{"Arrived No", "Fast Travel", "Fast Travel không tới được đảo. Xem dòng `FT Param` và `Status`; nghi do tham số hoặc đứng xa cổng."},
+		{"Arrived No", "Fast Travel", "Fast Travel không tới được đảo. Xem dòng `[Warp] Fast Travel ... Portal Dist`: `?` là không tìm thấy cổng; đã `Moved` mà vẫn bị từ chối hai lần thì script bỏ Fast Travel tới đảo đó 10 phút."},
 		{"Sell Status", "NoPass", "Server trả NoPass khi bán (có thể thiếu gamepass hoặc điều kiện bán); chưa rõ chi tiết, xem các dòng `[Sell]` quanh đó."},
 		{"Reset NotInRegion", nil, "Điểm quăng nằm ngoài vùng câu của đảo; thử đổi đảo/điểm câu hoặc kiểm tra vị trí nhân vật."},
 	}
@@ -217,7 +224,7 @@ do
 		elseif m:sub(1, 33) == "[Boss] Skip: Daily Reward Limit R" then
 			H.send("Boss Limit", "Boss Daily Limit Reached", m:sub(8), 15105570, false, "bl", 21600)
 		elseif m:sub(1, 15) == "[Rejoin] Kicked" and on("Disconnected") then
-			task.spawn(H.post, "Disconnected / Kicked", m, 10038562, true)
+			task.spawn(H.post, "Disconnected / Kicked", m, 10038562, H.pingOn("Disconnected"))
 		else
 			for _, h in H.hints do
 				if m:find(h[1], 1, true) and (not h[2] or m:find(h[2], 1, true)) then
@@ -412,6 +419,7 @@ do
 		local fast, warpFail, sailReason, sailFail = {}, {}, {}, {}
 		local bossSkip, bossMisc, compat = {}, {}, {}
 		local dists = {}
+		local warpDiag = {}
 		local fastFailed, givingUp, safe = 0, 0, 0
 		local versions, verOrder, curVer = {}, {}, "?"
 		local startupOk, startupMiss, placeChanges, webhookFail, watchdog, trimmed = 0, {}, {}, {}, 0, 0
@@ -482,6 +490,10 @@ do
 					local pdist = msg:match("Portal Dist (%S+)")
 					local pst = not pdist and "Portal (log cũ)" or pdist == "?" and "Portal ?" or msg:find("Portal Dist %S+ Moved") and "Moved Near Portal" or "Already Near Portal"
 					bump(fast, "Status " .. fs .. " / Arrived " .. ar .. " / " .. pst, n)
+				end
+				-- (v1.20.1) gom nguyên văn các dòng chẩn đoán warp / đặt spawn để in trong báo cáo
+				if (msg:find("[Warp]", 1, true) and (msg:find("NPC Table", 1, true) or msg:find("Before Set Spawn", 1, true) or msg:find("Region Event", 1, true) or msg:find("Portal Dist", 1, true))) or msg:find("Rejected Twice", 1, true) then
+					warpDiag[#warpDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 200) .. (n > 1 and " x" .. n or "")
 				end
 				if msg:find("Fast Travel Failed", 1, true) then
 					fastFailed += n
@@ -622,6 +634,13 @@ do
 		if not isEmpty(sailFail) then
 			add("  Đi thuyền thất bại:")
 			addAll(top(sailFail, 5))
+		end
+
+		if #warpDiag > 0 then
+			add("\n## Chẩn đoán warp / đặt spawn (" .. #warpDiag .. " dòng, hiện 12 dòng cuối)")
+			for i = math.max(1, #warpDiag - 11), #warpDiag do
+				add("  " .. warpDiag[i])
+			end
 		end
 
 		add("\n## Boss")
@@ -769,7 +788,7 @@ local function sk()
 	return o
 end
 
-local function eq()
+function U.eq()
 	local d, c = pd(), lp.Character
 	local rd = d and d.RodEquip
 	if type(rd) ~= "string" or rd == "" or rd == "None" then return nil, "No Rod" end
@@ -814,7 +833,7 @@ local function fp(s)
 	rv.FishingController.FishFirstPull:Fire()
 end
 
-local function rl(f, s, ks)
+function U.rl(f, s, ks)
 	local fc, mv, sq, nc = rv.FishingController, rv.RodController.Moveset, 0, 0
 	local kt = f.skt or {nf = 0, at = os.clock() + 20}
 	f.skt = kt
@@ -1073,7 +1092,7 @@ local function nx(j)
 	if h.Sit or h.SeatPart then h.Sit = false end
 end
 
-local function hx(j, dt)
+function U.hx(j, dt)
 	local c, r, h = lc()
 	if not c then
 		if j.c then uc(j) end
@@ -1086,7 +1105,50 @@ local function hx(j, dt)
 	local ar, fd = d.Magnitude <= j.s * dt, Vector3.new(d.X, 0, d.Z)
 	j.lk = ar and j.fk or fd.Magnitude > 1e-3 and fd.Unit or j.lk
 	j.st = ar and "Arrived" or "Moving"
-	pz(r, CFrame.lookAlong(ar and j.p or r.Position + d.Unit * j.s * dt, j.lk))
+	-- (v1.18.0) bị server kéo lại: nhân vật lệch xa vị trí vừa đặt ở frame trước
+	if j.ex and os.clock() - (j.et or 0) < 0.5 and (r.Position - j.ex).Magnitude > (j.s >= 1e5 and 12 or 8) then
+		U.pull(j, (r.Position - j.ex).Magnitude)
+	end
+	local tp = ar and j.p or r.Position + d.Unit * j.s * dt
+	pz(r, CFrame.lookAlong(tp, j.lk))
+	j.ex, j.et = tp, os.clock()
+end
+
+function U.sv(x)
+	return x and tostring(x):sub(1, 28) or "-"
+end
+
+-- (v1.19.0) Cầu dao: 3 vòng lỗi mềm liên tiếp (mỗi vòng = 5 lỗi) khi đang theo đuổi cùng một mục tiêu => tắt công tắc mục tiêu đó
+function U.brk(f, tg, why)
+	U.bk = U.bk or {}
+	U.bk[tg] = (U.bk[tg] or 0) + 1
+	if U.bk[tg] >= 3 then
+		U.bk[tg] = 0
+		if f.off then f.off(tg, `Breaker: 3 Failed Rounds ({tostring(why):sub(1, 60)})`, true) end
+		local Hk = getgenv().__FmHook
+		if Hk then
+			pcall(Hk.send, "Error", "Circuit Breaker", `Switched off **{tg}** after 3 failed rounds in a row.\nLast: {tostring(why):sub(1, 200)}`, 15548997, true, `brk{tg}`, 600)
+		end
+	end
+end
+
+-- (v1.18.0) 3 lần bị kéo lại trong 20s => chế độ chậm 5 phút (giới hạn tốc độ di chuyển 100 stud/s thay vì dịch tức thời)
+function U.pull(j, dv)
+	local now = os.clock()
+	local t = U.pbt or {}
+	U.pbt = t
+	t[#t + 1] = now
+	while #t > 0 and now - t[1] > 20 do table.remove(t, 1) end
+	j.ex = nil
+	if #t >= 3 and not (U.pbUntil and now < U.pbUntil) then
+		U.pbUntil = now + 300
+		U.pbn = (U.pbn or 0) + 1
+		zx(`[Move] Position Pulled Back x{#t} In 20s ({math.floor(dv)} studs), Slow Mode 5 min (#{U.pbn})`)
+		local Hk = getgenv().__FmHook
+		if Hk then
+			pcall(Hk.send, "Error", "Teleport Pulled Back", `Server pulled the character back {#t} times in 20s. Movement limited to 100 studs/s for 5 min (#{U.pbn}).`, 15105570, false, "pull", 1800)
+		end
+	end
 end
 
 local function cz(j, st, why)
@@ -1110,6 +1172,7 @@ local function mo(p, s, fk)
 		cj.nl = true
 		cj:Stop()
 	end
+	if U.pbUntil and os.clock() < U.pbUntil and s > 100 then s = 100 end
 	local c, r, h = lc()
 	if s < 1e5 and p.Y < -10 then p = ut(p) or Vector3.new(p.X, 12, p.Z) end
 	if r and s < 1e5 and r.Position.Y < -10 then
@@ -1126,7 +1189,7 @@ local function mo(p, s, fk)
 		if not ok then cz(j, "Failed", `Move Failed: {e}`) end
 	end)
 	j.ch = rs.Heartbeat:Connect(function(dt)
-		local ok, e = pcall(hx, j, dt)
+		local ok, e = pcall(U.hx, j, dt)
 		if not ok then cz(j, "Failed", `Move Failed: {e}`) end
 	end)
 	cj = j
@@ -1136,7 +1199,7 @@ end
 local L -- khai báo trước: bo() (dòng ~1664) dùng L.Flags trước khi thư viện UI được tạo
 local ap, hv, aq, xf
 
-local function gf(f, p, fk)
+function U.gf(f, p, fk)
 	for _ = 1, 4 do
 		local _, r = lc()
 		if not r then return nil, "No Character" end
@@ -1166,9 +1229,9 @@ local function gf(f, p, fk)
 	return nil, "Move Timeout"
 end
 
-local go = gf
+local go = U.gf
 
-local function gd(c, p)
+function U.gd(c, p)
 	local rp = RaycastParams.new()
 	rp.FilterType, rp.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, {c}
 	local r = workspace:Raycast(p + Vector3.new(0, 20, 0), Vector3.new(0, -60, 0), rp)
@@ -1399,7 +1462,7 @@ local function vi(p)
 	return ""
 end
 
-local function uh(id)
+function U.uh(id)
 	local c, r = lc()
 	local w = workspace:FindFirstChild("World")
 	local il = w and w:FindFirstChild("Islands")
@@ -1456,7 +1519,7 @@ end
 ap = function(c, np, p, d)
 	if d == 0 then return np end
 	local u = Vector3.new(p.X, np.Y, p.Z) - np
-	return gd(c, np + (u.Magnitude > 0.1 and u.Unit or Vector3.xAxis) * (d or 6))
+	return U.gd(c, np + (u.Magnitude > 0.1 and u.Unit or Vector3.xAxis) * (d or 6))
 end
 
 aq = function(c, np, p, rd, ip)
@@ -1504,7 +1567,7 @@ local function an(f, c, np, p, rd)
 	return go(f, sp, Vector3.new(np.X - sp.X, 0, np.Z - sp.Z).Unit)
 end
 
-local function bv(k)
+function U.bv(k)
 	local a = game:GetService("ReplicatedStorage"):FindFirstChild("Assets")
 	local m = a and a:FindFirstChild("Cars")
 	m = m and m:FindFirstChild(k)
@@ -1521,7 +1584,7 @@ local function gb(f, k)
 	local om = cf:FindFirstChild(nm)
 	local ct = md("Data", "Catalog", "Car")
 	local function pc() return ct[k] and ct[k].price or 0 end
-	local function ok(x) return x and x:FindFirstChild("Main") and x:FindFirstChild("DSeat") and x:GetAttribute("Speed") == bv(k) and ((x.Main.Position - r.Position) * Vector3.new(1, 0, 1)).Magnitude < 500 end
+	local function ok(x) return x and x:FindFirstChild("Main") and x:FindFirstChild("DSeat") and x:GetAttribute("Speed") == U.bv(k) and ((x.Main.Position - r.Position) * Vector3.new(1, 0, 1)).Magnitude < 500 end
 	if ok(om) then
 		zx(`[Boat] Use Own {k} At {zn(om.Main.Position)}`)
 		return om
@@ -1761,7 +1824,7 @@ end
 
 local wz = {island_starter = Vector3.new(-37.4, 11.1, 305.9), island_jungle = Vector3.new(-1161.1, 10.8, -61.9), island_desert = Vector3.new(-44.1, 10.1, -935.4), island_snow = Vector3.new(1171.7, 9.4, -266.5), island_volcano = Vector3.new(1772.5, 9.2, 1069.3), island_fossil = Vector3.new(-543.2, 10.6, 2172.3), island_lotus = Vector3.new(1180.8, 11.9, 2392.7)}
 
-local function wm(id)
+function U.wm(id)
 	for _, x in game:GetService("CollectionService"):GetTagged("Interactive") do
 		if x:GetAttribute("InteractiveId") == "npc_car_merchant" and x:GetAttribute("IslandId") == id then return x:IsA("Model") and x:GetPivot().Position or x:IsA("BasePart") and x.Position or rv.npcPos(id, "npc_car_merchant") or wz[id] end
 	end
@@ -1854,7 +1917,7 @@ local function wc(v, ok)
 	end)
 end
 
-local function wy(f, id, mp, h, o)
+function U.wy(f, id, mp, h, o)
 	if cj then cj:Stop() end
 	local r = h.Parent and h.Parent:FindFirstChild("HumanoidRootPart")
 	if not r then return nil, "Warp Failed: No Character" end
@@ -1862,7 +1925,12 @@ local function wy(f, id, mp, h, o)
 	local lx
 	o.rc = rv.IslandRegionController.RegionChanged.OnClientEvent:Connect(function(x) if x == id then rg = true end end)
 	o.hb = game:GetService("RunService").Heartbeat:Connect(function()
-		if r.Parent then r.AssemblyLinearVelocity, r.CFrame = Vector3.zero, cf end
+		if r.Parent then
+			-- (v1.20.0) đếm số lần server kéo nhân vật khỏi vị trí vừa ghim (> 12 stud trong 0,5s)
+			if o.px and os.clock() - o.pt < 0.5 and (r.Position - o.px).Magnitude > 12 then o.pulls = (o.pulls or 0) + 1 end
+			r.AssemblyLinearVelocity, r.CFrame = Vector3.zero, cf
+			o.px, o.pt = cf.Position, os.clock()
+		end
 	end)
 	task.wait(0.3)
 	cf = CFrame.new(mp.X, 1000, mp.Z)
@@ -1912,8 +1980,22 @@ local function wy(f, id, mp, h, o)
 		npp = live or mp
 	end
 	-- (v1.15.4) Spawn Not Set (2) = OutOfRange dù tự báo ~4 stud: chờ server nhận vị trí rồi ghi khoảng cách thực
+	-- (v1.20.0) lần thử lại: tiến sát NPC bằng cách đi dần (~20 stud/s) thay vì dịch tức thời
+	if f.wwalk and f.st == "Running" then
+		local tp = npp + Vector3.new(3, 3, 0)
+		cf = CFrame.new(npp + Vector3.new(24, 3, 0))
+		task.wait(0.6)
+		local t0 = os.clock()
+		while f.st == "Running" and os.clock() - t0 < 4 do
+			local cur = cf.Position
+			local dv = tp - cur
+			if dv.Magnitude < 1 then break end
+			local dt = task.wait()
+			cf = CFrame.new(cur + dv.Unit * math.min(dv.Magnitude, 20 * dt))
+		end
+	end
 	task.wait(0.7)
-	zx(`[Warp] {id} | Before Set Spawn | Dist To NPC {r.Parent and math.floor((r.Position - npp).Magnitude) or "?"}`)
+	zx(`[Warp] {id} | Before Set Spawn | Dist To NPC {r.Parent and math.floor((r.Position - npp).Magnitude) or "?"} | Pos {zn(r.Parent and r.Position)} | NPC {zn(npp)} | Pulled {o.pulls or 0} | Walk {f.wwalk and "Yes" or "No"}`)
 	local dl, na = os.clock() + 9, 0
 	local spk = md("Data", "Packets", "SpawnPackets").SetSpawnAtUnlockNPC
 	local lx2
@@ -1993,26 +2075,54 @@ local function wx(f, id)
 	end)
 	task.wait(1)
 	-- Gamepass Fast Travel (cổng dịch chuyển): ưu tiên nếu tài khoản có entitlement fast_travel
-	if ((pd() or {}).Entitlements or {}).fast_travel == true and os.clock() >= (f.ftc or 0) and ic() ~= id then
+	if ((pd() or {}).Entitlements or {}).fast_travel == true and os.clock() >= (f.ftc or 0) and os.clock() >= ((f.ftx or {})[id] or 0) and ic() ~= id then
 		zx(`[Warp] Fast Travel {ic() ~= "" and ic() or "Sea"} -> {id}`)
 		wc(true)
 		local arrived = false
 		local pk = md("Data", "Packets", "FastTravelPackets").TravelToIsland
 		-- (v1.15.1) Thử nghiệm: cổng Fast Travel có ProximityPrompt MaxDist 12, nên đứng sát cổng của đảo hiện tại trước khi gửi packet.
-		-- Thử tối đa 2 lần liên tiếp; nếu vẫn không tới đảo thì bỏ bước này (f.ftn >= 2) và chạy như cũ.
+		-- (v1.20.0) Từ chối 2 lần khi đã đứng sát cổng thì bỏ Fast Travel tới đảo đích đó 10 phút (f.ftx[id]); bộ đếm theo từng đảo (f.ftf[id]).
 		local function ftn()
 			local cur = ic()
-			if cur == "" or (f.ftn or 0) >= 2 then return nil end
+			if cur == "" then return nil end
 			local _, r = lc()
 			if not r then return nil end
-			local tgt
-			for _, x in game:GetService("CollectionService"):GetTagged("Interactive") do
-				if x:GetAttribute("InteractiveId") == "fast_travel" and x:FindFirstAncestor(cur) then
-					local pr = x:FindFirstChildWhichIsA("ProximityPrompt", true)
-					local a = pr and pr.Parent or x
-					local p = a:IsA("BasePart") and a.Position or a:IsA("Model") and a:GetPivot().Position
-					if p and (not tgt or (p - r.Position).Magnitude < (tgt - r.Position).Magnitude) then tgt = p end
+			local CS = game:GetService("CollectionService")
+			local function fndp()
+				local best
+				for _, x in CS:GetTagged("Interactive") do
+					if x:GetAttribute("InteractiveId") == "fast_travel" and x:FindFirstAncestor(cur) then
+						local pr = x:FindFirstChildWhichIsA("ProximityPrompt", true)
+						local a = pr and pr.Parent or x
+						local p = a:IsA("BasePart") and a.Position or a:IsA("Model") and a:GetPivot().Position
+						if p and (not best or (p - r.Position).Magnitude < (best - r.Position).Magnitude) then best = p end
+					end
 				end
+				return best
+			end
+			local tgt = fndp()
+			f.ptl = f.ptl or {}
+			if tgt then
+				f.ptl[cur] = tgt
+			elseif f.ptl[cur] then
+				-- (v1.20.0) cổng chưa được tải (map streaming): yêu cầu tải quanh vị trí đã biết rồi tìm lại
+				sq(f.ptl[cur], 4)
+				tgt = fndp() or f.ptl[cur]
+			else
+				for _, z in CS:GetTagged("IslandRegion") do
+					if tgt or f.st ~= "Running" then break end
+					if z:IsA("BasePart") and z:GetAttribute("islandId") == cur then
+						local ex, ez = z.Size.X / 3, z.Size.Z / 3
+						for gx = -1, 1 do
+							for gz = -1, 1 do
+								if tgt or f.st ~= "Running" then break end
+								sq(Vector3.new(z.Position.X + gx * ex, 2, z.Position.Z + gz * ez), 4)
+								tgt = fndp()
+							end
+						end
+					end
+				end
+				if tgt then f.ptl[cur] = tgt end
 			end
 			if not tgt then return nil end
 			local d = math.floor((r.Position - tgt).Magnitude)
@@ -2033,13 +2143,9 @@ local function wx(f, id)
 		local fin, st = false, nil
 		task.spawn(function()
 			-- (v1.15.4) SpyWarp: game gửi tham số thứ 2 kiểu boolean (true -> 3, rồi false -> 0 và tới đảo); trước đây script gửi số 0
+			-- (v1.20.0) bỏ lần thử Fire(id, true): game gọi true trước và nhận 3 (từ chối), tham số này có thể là kiểu trả phí; chỉ dùng false
 			local s1, r1 = pcall(function() return pk:Fire(id, false) end)
 			st = s1 and r1 or ("err:" .. tostring(r1):sub(1, 60))
-			if s1 and type(r1) == "number" and r1 ~= 0 then
-				local s2, r2 = pcall(function() return pk:Fire(id, true) end)
-				zx(`[Warp] FT Param {id} | Fire(false) {rv.stName(r1)} | Fire(true) {s2 and rv.stName(r2) or "err"}`)
-				if s2 and r2 == 0 then st = r2 end
-			end
 			fin = true
 		end)
 		local d2 = os.clock() + 5
@@ -2048,8 +2154,22 @@ local function wx(f, id)
 		local d3 = os.clock() + (type(st) == "number" and 10 or 8)
 		repeat task.wait(0.2) until ic() == id or os.clock() > d3 or f.st ~= "Running"
 		arrived = ic() == id
-		zx(`[Warp] Fast Travel {id} | Status {rv.stName(st)} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"} | Portal Dist {nd or "?"}{hb and " Moved" or ""}`)
-		if nd then f.ftn = arrived and 0 or (f.ftn or 0) + 1 end
+		zx(`[Warp] Fast Travel {id} | Status {st} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"} | Portal Dist {nd or "?"}{hb and " Moved" or ""}`)
+		-- (v1.20.0) bộ đếm theo đảo đích (trước đây là một biến chung f.ftn, 2 lần thất bại bất kỳ tắt luôn bước đứng sát cổng cho mọi đảo, dẫn tới Portal Dist ? và Status 2 lặp lại)
+		if nd then
+			f.ftf = f.ftf or {}
+			if arrived then
+				f.ftf[id] = 0
+			else
+				f.ftf[id] = (f.ftf[id] or 0) + 1
+				if f.ftf[id] >= 2 then
+					f.ftf[id] = 0
+					f.ftx = f.ftx or {}
+					f.ftx[id] = os.clock() + 600
+					zx(`[Warp] Fast Travel To {id} Rejected Twice Near Portal, Skipping It For 10 min`)
+				end
+			end
+		end
 		if arrived then
 			task.wait(1.5)
 			wc(false, true)
@@ -2062,7 +2182,7 @@ local function wx(f, id)
 		wc(false, false)
 		if f.st ~= "Running" then return nil end
 	end
-	local mp = wm(id)
+	local mp = U.wm(id)
 	if not mp then return nil, "Warp Failed: No Boat Merchant" end
 	local ok, e = nil, nil
 	zx(`[Warp] Start {ic() ~= "" and ic() or "Sea"} -> {id}`)
@@ -2078,7 +2198,8 @@ local function wx(f, id)
 		if not h then continue end
 		local o: {hb: RBXScriptConnection?, rc: RBXScriptConnection?} = {}
 		local s
-		s, ok, e = pcall(wy, f, id, mp, h, o)
+		f.wwalk = wtries >= 1
+		s, ok, e = pcall(U.wy, f, id, mp, h, o)
 		if o.hb then o.hb:Disconnect() end
 		if o.rc then o.rc:Disconnect() end
 		if not s then ok, e = nil, `Warp Failed: {ok}` end
@@ -2160,7 +2281,7 @@ local function ti(f, id, k)
 	return true
 end
 
-local function zm(p, wi)
+function U.zm(p, wi)
 	if zy.wl[p.UserId] then return true end
 	local hm = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 	local an = hm and hm:FindFirstChildOfClass("Animator")
@@ -2176,7 +2297,7 @@ local function zm(p, wi)
 	return false
 end
 
-local function zg(p)
+function U.zg(p)
 	if zy.hu[p.UserId] then return true end
 	local hm = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
 	local an = hm and hm:FindFirstChildOfClass("Animator")
@@ -2200,7 +2321,7 @@ local function zq(p)
 	return false
 end
 
-local function zw()
+function U.zw()
 	local c, r = lc()
 	local id = r and vi(r.Position) or ""
 	local am = c and c:FindFirstChild("Animate")
@@ -2223,7 +2344,7 @@ local function zw()
 				local ok, v = pcall(lp.IsFriendsWith, lp, p.UserId)
 				zy.fr[p.UserId] = ok and v == true
 			end
-			for _, x in zy.fr[p.UserId] == false and not zg(p) and zm(p, wi) and id ~= "" and cs:GetTagged("IslandRegion") or {} do
+			for _, x in zy.fr[p.UserId] == false and not U.zg(p) and U.zm(p, wi) and id ~= "" and cs:GetTagged("IslandRegion") or {} do
 				if x:IsA("BasePart") and x:GetAttribute("islandId") == id and (x.Position - h.Position).Magnitude < x.Size.X / 2 then nr, zy.by = true, {p.Name, p.UserId, id, zy.wl[p.UserId]} end
 			end
 		end
@@ -2276,7 +2397,7 @@ local function bq()
 	return up, sa, ek, ew
 end
 
-local function br(f)
+function U.br(f)
 	if not bq() then
 		f.bx = nil
 		return nil
@@ -2304,7 +2425,7 @@ local function br(f)
 	return nil
 end
 
-local function zd(m)
+function U.zd(m)
 	local mn = m and m:FindFirstChild("Main")
 	if not mn then return nil end
 	local cf, sz, rp, st, pt, bn = mn.CFrame, mn.Size, RaycastParams.new(), {}, {}, {}
@@ -2351,9 +2472,9 @@ local function oz(m)
 end
 
 local function sd(f, m)
-	local p = zd(m)
+	local p = U.zd(m)
 	if not p then return false end
-	local g = gf(f, p + Vector3.new(0, 3, 0))
+	local g = U.gf(f, p + Vector3.new(0, 3, 0))
 	if not g or f.st ~= "Running" then return false end
 	if not mo(p + Vector3.new(0, 3, 0), 30) then return false end
 	task.wait(1)
@@ -2410,7 +2531,7 @@ local function hz(f, y)
 	return true
 end
 
-local function bo(f)
+function U.bo(f)
 	local x
 	if f.rn() and ul("island_lotus") and os.clock() >= (f.bl or 0) then
 		local cf, nw = md("Data", "Config", "SuperBossConfig").Bosses.celestial_rainbow, workspace:GetServerTimeNow()
@@ -2495,7 +2616,7 @@ local function bo(f)
 			zv(f, "bs", `lock{f.bl}`, `[Boss] Skip: Miss Lockout {math.ceil(f.bl - os.clock())} s Left`)
 			return nil
 		end
-		x = br(f)
+		x = U.br(f)
 		if not x then
 			zv(f, "bs", "nf", `[Boss] Skip: Active Region Not Found ({#game:GetService("CollectionService"):GetTagged("BossRegion")} Regions Loaded)`)
 			return nil
@@ -2796,7 +2917,7 @@ local function qv(q)
 	return ks
 end
 
-local function gn(q, ni, il)
+function U.gn(q, ni, il)
 	local id, g = ni or ((md("Data", "Config", "QuestConfig").Data or {})[q[1]] or {}).npcId or `npc_{q[1]}`, rg(il or q[3])
 	local p = ns(id, Vector3.zero)
 	if not p and g then
@@ -2806,7 +2927,7 @@ local function gn(q, ni, il)
 	return p
 end
 
-local function ub(b, v)
+function U.ub(b, v)
 	local d = pd()
 	local nd, re, li = v - md("Utils", "skillBookAvailability").GetCounts(d, b).available, d.Rods and d.Rods[d.RodEquip], nil
 	for s, id in re and re.BookSlots or {} do
@@ -2824,7 +2945,7 @@ local function ub(b, v)
 	return true, nil, li
 end
 
-local function uz(f, q, ac)
+function U.uz(f, q, ac)
 	local qr, iu = rv.QuestController, q[1]:find("^unlock_island_") ~= nil
 	local tt, px = iu and "Island Guide" or q[9] and "Soul Quest" or "Rod Quest", iu and "Unlock Island Failed" or q[9] and "Soul Quest Failed" or "Rod Quest Failed"
 	local rw2 = ((((md("Data", "Config", "QuestConfig").Data or {})[q[1]] or {}).reward or {}).book) or ""
@@ -2865,7 +2986,7 @@ local function uz(f, q, ac)
 	end
 	local bi2
 	for b, v in q[1] == "phoenix" and md("Data", "Config", "QuestConfig").PhoenixRequiredBooks or qe(q[1], cq and cq.Id == q[1] and cq.Progress or {}).RequiredBooks or {} do
-		local bo2, be2, bs2 = ub(b, v)
+		local bo2, be2, bs2 = U.ub(b, v)
 		if not bo2 then
 			f.qx[q[1]], f.nq = true, {Title = tt, Text = `{px}: {be2}`}
 			return true
@@ -2919,22 +3040,22 @@ local function uz(f, q, ac)
 	return true
 end
 
-local function ug(f, q, ac)
+function U.ug(f, q, ac)
 	local cd = (md("Data", "Config", "QuestConfig").Data or {})[q[1]] or {}
 	local il, ni = ac and q[11] or q[3], ac and q[11] and cd.turnInNpcId or cd.npcId or `npc_{q[1]}`
 	local ok, e = ti(f, il, f.bk())
 	if not ok then return nil, e or f.st == "Running" and "Move Failed" or nil end
-	local np = gn(q, ni, il)
+	local np = U.gn(q, ni, il)
 	if not np then return nil, "No Island Guide" end
 	local c, rt = lc()
 	if not rt then return nil, "No Character" end
 	ok, e = an(f, c, np, rt.Position)
 	if not ok then return nil, e or f.st == "Running" and "Move Failed" or nil end
 	if f.st ~= "Running" then return nil end
-	return uz(f, q, ac)
+	return U.uz(f, q, ac)
 end
 
-local function uq(f, q)
+function U.uq(f, q)
 	if not q then return nil end
 	local d = pd()
 	local cq = d.Quest and d.Quest.Current
@@ -3007,7 +3128,7 @@ local function uq(f, q)
 	if not rt then return nil, "No Character" end
 	local o, oi = rt.CFrame, ic()
 	zx(`[Quest] Trip {q[1]} To {ci == q[1] and q[11] or q[3]} | From {oi ~= "" and oi or "Sea"} | {ci == q[1] and "Accepted" or "Not Accepted"}`)
-	local ok, e = ug(f, q, ci == q[1])
+	local ok, e = U.ug(f, q, ci == q[1])
 	local hk, he = true, nil
 	if f.st == "Running" and oi ~= "" and ic() ~= oi then hk, he = ti(f, oi, f.bk()) end
 	if hk and f.st == "Running" and ic() == oi and not f.hf() then hk, he = go(f, o.Position, Vector3.new(o.LookVector.X, 0, o.LookVector.Z).Unit) end
@@ -3024,7 +3145,7 @@ local function lr(f, o, oi)
 	return ok, e
 end
 
-local function lz(f)
+function U.lz(f)
 	local gp = Vector3.new(1125.1, 12, 2416.7)
 	local ok, e = ti(f, "island_lotus", f.bk())
 	if not ok then return nil, e or f.st == "Running" and "Move Failed" or nil end
@@ -3081,7 +3202,7 @@ local function lw(f)
 	return true
 end
 
-local function le()
+function U.le()
 	local d = pd()
 	local cq = (d.Quest or {}).Current or {}
 	return cq.Id == "unlock_island_7" and (cq.Progress or {}).Step == 2 and not ul("island_lotus") and md("Shared", "getItemCount")(d, "magma_essence") < 10
@@ -3130,7 +3251,7 @@ local function lq(f)
 		if ok and f.st == "Running" then ok, e = lw(f) end
 	else
 		zx(`[Lotus] Guide Trip | {cq.Id == "" and "Accept" or pr.Step == 3 and "Pay" or `Advance Step {pr.Step}`} | Flowers {n} | Essence {m} | From {oi ~= "" and oi or "Sea"}`)
-		ok, e = lz(f)
+		ok, e = U.lz(f)
 		if ok then
 			local qr = rv.QuestController
 			if cq.Id == "" then
@@ -3162,7 +3283,7 @@ local function lq(f)
 	return true, not ok and e or not hk and f.st == "Running" and (he or "Return Failed") or nil
 end
 
-local function dy(f)
+function U.dy(f)
 	local d, du = pd(), md("Shared", "Lib", "DailyQuestUtil")
 	local dq = d.DailyQuest
 	if type(dq) ~= "table" or type(dq.Active) ~= "table" then return nil end
@@ -3262,7 +3383,7 @@ local function ss(f)
 		if u or ue then return nil, ue end
 	end
 	local bp, be = typeof(rz) == "Vector3" and rz or nil, nil
-	if not bp and (f.ab() or f.rn()) then bp, be = bo(f) end
+	if not bp and (f.ab() or f.rn()) then bp, be = U.bo(f) end
 	f.bu = bp ~= nil
 	if not bp and f.bm then
 		pq(f.bm, true)
@@ -3324,11 +3445,11 @@ local function ss(f)
 			if u or ue then return nil, ue end
 		end
 		for _, q in {f.au() and qn(f) or false, f.qa() and qp(f) or false, f.ya() and qy(f) or false} do
-			local u, ue = uq(f, q or nil)
+			local u, ue = U.uq(f, q or nil)
 			if u or ue then return nil, ue end
 		end
 		if f.dq() then
-			local u, ue = dy(f)
+			local u, ue = U.dy(f)
 			if u or ue then return nil, ue end
 		end
 		if f.rn() then
@@ -3428,7 +3549,7 @@ local function ss(f)
 	end
 	local da = not bp and f.dq() and (pd().DailyQuest or {}).Active
 	local yq = not bp and f.ya() and qy(f)
-	local lu = not bp and f.au() and le() and "island_volcano"
+	local lu = not bp and f.au() and U.le() and "island_volcano"
 	local nu, nl
 	if not bp and f.au() then
 		for _, n in iz do
@@ -3443,6 +3564,12 @@ local function ss(f)
 	end
 	if not ibi and ibl and not bp and not (lu or rc or (da and da.Template ~= "" and da.IslandId ~= "") or (yq and yq[8]) or hqi or nu or tm or nl) then ibi, ibb = ibl, ibbl end
 	local fi = not bp and (ibi or lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or hqi or nu or tm or nl or f.fi())
+	f.tg = not bp and (ibi and "ib" or (lu or rc) and (L.Flags.ka == true and "ka" or "qa") or (yq and yq[8]) and "ya" or hqi and "hq") or nil
+	-- (v1.19.0) Dry Run: chỉ ghi quyết định chọn đảo cùng các ứng viên, không đổi đảo (không chặn các việc khác như nhận quest/bán)
+	if L.Flags.dr == true and fi and ic() ~= fi then
+		zv(f, "dry", `{fi}{f.tg or ""}`, `[DryRun] Would Go To {fi} For {f.tg or "Default"} | ib={U.sv(ibi)} lu={U.sv(lu)} rc={U.sv(rc)} da={da and U.sv(da.IslandId) or "-"} yq={yq and U.sv(yq[8]) or "-"} hq={U.sv(hqi)} nu={U.sv(nu)} tm={U.sv(tm)} nl={U.sv(nl)} | Now On {ic() ~= "" and ic() or "Sea"} | Weather/Raid Boss {bp and "Yes" or "No"}`)
+		fi = nil
+	end
 	if fi and ic() ~= fi then
 		zx(`[Fish] Go To {fi} For {ibi and `Island Boss {ibb}` or lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or hqi and "Island Quest Hard" or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
 		if not ul(fi) then return "Auto Fish Failed: Island Locked" end
@@ -3462,7 +3589,7 @@ local function ss(f)
 		if fl() then return "Auto Fish Failed: Satchel Full" end
 		if bp then return nil end
 	end
-	local ok, e = eq()
+	local ok, e = U.eq()
 	if not ok then return nil, e end
 	local h = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
 	if not h then return nil, "No Character" end
@@ -3476,7 +3603,7 @@ local function ss(f)
 		if f.rp or not f.hp or f.hi ~= id then
 			local gy
 			f.hp, f.hi = nil, id
-			if id ~= "" then f.hp, gy = uh(id) end
+			if id ~= "" then f.hp, gy = U.uh(id) end
 			if f.hp then
 				f.rp = false
 				zx(`[Hidden] Spot {math.floor(f.hp.X)}, {math.floor(f.hp.Z)} Under Ground Y {math.floor(gy)} On {id}`)
@@ -3588,7 +3715,7 @@ local function ss(f)
 	end
 	local up = hi and f.hp and s.rl and f.st == "Running" and cj and not cj.dn and cj.p == f.hp and cj.fk
 	local uj = up and mo(Vector3.new(f.hp.X, 1000, f.hp.Z), 1e6, up)
-	local re = s.rl and f.st == "Running" and rl(f, s, zk) or not (s.cr or s.rr) and f.st == "Running" and "Bite Timeout"
+	local re = s.rl and f.st == "Running" and U.rl(f, s, zk) or not (s.cr or s.rr) and f.st == "Running" and "Bite Timeout"
 	if uj and not uj.dn then mo(f.hp, 1e6, up) end
 	zx(`{zl} | Bite {s.id and ze(s.id) or "None"} | {s.cr and (s.cr[1] and "Caught" or "Lost") or s.rr and `Reset {s.rr}` or re or "Stopped"}{s.id and ` | HP {s.xh or "?"} / {s.xm or "?"}{s.xp == 2 and " Phase 2" or ""}` or ""} | {math.floor(os.clock() - zt)} s`)
 	if s.cr and s.cr[1] and getgenv().__FmHook then pcall(getgenv().__FmHook.catch, s.id and ze(s.id) or "?", fo, bf, ic()) end
@@ -3716,9 +3843,11 @@ local function rn(f)
 		if sf then zx(`[Fish] Soft Failure: {sf}`) end
 		n = sf and n + 1 or 0
 		if not sf and not hd then k = 0 end
+		if not sf and f.tg and U.bk then U.bk[f.tg] = 0 end
 		if n >= 5 then
 			n, f.rp, f.nq = 0, true, {Title = "Auto Fish", Text = `Auto Fish Retry: {sf}`}
 			k += 1
+			if f.tg then U.brk(f, f.tg, sf) end
 			if cj then cj:Stop() end
 			if k >= 2 then recover(math.min(k, 4), sf) end
 			task.wait(1)
@@ -4786,12 +4915,12 @@ local function fs()
 	function f.ab() return L.Flags.ab == true end
 	function f.ib() return L.Flags.ib == true end
 	-- (v1.16.0) Tự tắt công tắc khi việc đã xong: ghi log + webhook "Quest Done" (công tắc lưu ở getgenv().__FmTog / __FmIBT)
-	function f.off(key, why)
+	function f.off(key, why, silent)
 		local G = getgenv and getgenv() or _G
-		local t = (G.__FmTog or {})[key]
+		local t = (G.__FmTog or {})[key] or (G.__FmTogX or {})[key] or (key == "ib" and G.__FmIBT or nil)
 		if t then pcall(function() t:Set(false) end) end
 		zx(`[AutoOff] {key}: {why}`)
-		pcall(function() if G.__FmHook then G.__FmHook.quest("Auto Off", `{key}: {why}`) end end)
+		if not silent then pcall(function() if G.__FmHook then G.__FmHook.quest("Auto Off", `{key}: {why}`) end end) end
 	end
 	-- Boss đảo còn thiếu: Catalog.Boss.IslandPools (xác suất mỗi lần câu ở đảo đó), "thiếu" = chưa có trong pd().DiscoveredFish.
 	-- Trả về island_id, boss_id. Bỏ qua boss ở OverseasBosses (celestial, raid) và đảo chưa mở. Ưu tiên đảo đang đứng.
@@ -4862,7 +4991,7 @@ local function fs()
 			mo(gu, 1e6)
 			task.wait(0.1)
 		end
-		local np = gn({}, ni, il)
+		local np = U.gn({}, ni, il)
 		if not np then
 			f.nq = {Title = tt, Text = `{tt} Failed: No NPC`}
 			return nil
@@ -5414,7 +5543,7 @@ local function ib(j)
 end
 
 local it
-local function is()
+function U.is()
 	local o = ge.__FmI
 	if o then
 		o.st = "Stopped"
@@ -5538,7 +5667,7 @@ local function nw(j)
 end
 
 local nk
-local function ny()
+function U.ny()
 	local o = ge.__FmT
 	if o then
 		o.st = "Stopped"
@@ -5562,7 +5691,7 @@ local function fw()
 	return x and not x.dn and (x.bz or x.bu) or false
 end
 
-local function gl(j)
+function U.gl(j)
 	local RK = {Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythical = 6, Divine = 7}
 	local sc = rv.SkillGachaController
 	local function on() return j.st == "Running" and ge.__FmGT == j.tk and L.Flags.gs == true end
@@ -5677,7 +5806,7 @@ local function gl(j)
 end
 
 local gs
-local function gg()
+function U.gg()
 	ge.__FmGT = (ge.__FmGT or 0) + 1
 	local mytk = ge.__FmGT
 	local o = ge.__FmG
@@ -5699,7 +5828,7 @@ local function gg()
 			task.wait(0.5)
 		end
 	end)
-	local ok, e = cx(gl, j)
+	local ok, e = cx(U.gl, j)
 	if not ok then j.why = `Auto Roll Failed: {e}` end
 	j.dn = true
 	if ge.__FmG ~= j or not j.why then return end
@@ -5721,7 +5850,7 @@ pcall(function()
 	end
 end)
 
-local function ml(j)
+function U.ml(j)
 	local rp, mc = game:GetService("ReplicatedStorage"), rv.SkillMarketController
 	local cf, ba, en, sx = md("Data", "Config", "SkillMarketConfig"), md("Utils", "skillBookAvailability"), md("Data", "Config", "EntitlementConfig"), {}
 	while j.st == "Running" do
@@ -5752,7 +5881,7 @@ local function ml(j)
 	end
 end
 
-local function xu(j)
+function U.xu(j)
 	local uc, uo, ct = rv.UnitController, md("Shared", "Units", "UnitCore"), md("Data", "Catalog")
 	while j.st == "Running" do
 		local d, rr, q = pd(), {}, {}
@@ -5793,7 +5922,7 @@ local function xu(j)
 end
 
 local xk
-local function xy()
+function U.xy()
 	local o = ge.__FmU
 	if o then
 		o.st = "Stopped"
@@ -5812,7 +5941,7 @@ local function xy()
 			task.wait(0.5)
 		end
 	end)
-	local ok, e = cx(xu, j)
+	local ok, e = cx(U.xu, j)
 	if not ok then j.why = `Auto Delete Unit Failed: {e}` end
 	j.dn = true
 	if ge.__FmU ~= j or not j.why then return end
@@ -5820,7 +5949,7 @@ local function xy()
 	xk:Set(false)
 end
 
-local function xo(j)
+function U.xo(j)
 	local ec, ct = rv.EquipmentsController, md("Data", "Catalog")
 	local function al(d, k)
 		local a = type(d.Inventory) == "table" and type(d.Inventory.Auras) == "table" and d.Inventory.Auras[k]
@@ -5862,7 +5991,7 @@ local function xo(j)
 end
 
 local xz
-local function xw()
+function U.xw()
 	local o = ge.__FmO
 	if o then
 		o.st = "Stopped"
@@ -5881,7 +6010,7 @@ local function xw()
 			task.wait(0.5)
 		end
 	end)
-	local ok, e = cx(xo, j)
+	local ok, e = cx(U.xo, j)
 	if not ok then j.why = `Auto Delete Aura Failed: {e}` end
 	j.dn = true
 	if ge.__FmO ~= j or not j.why then return end
@@ -5890,7 +6019,7 @@ local function xw()
 end
 
 local mk
-local function mg()
+function U.mg()
 	local o = ge.__FmM
 	if o then
 		o.st = "Stopped"
@@ -5909,7 +6038,7 @@ local function mg()
 			task.wait(0.5)
 		end
 	end)
-	local ok, e = cx(ml, j)
+	local ok, e = cx(U.ml, j)
 	if not ok then j.why = `Auto Buy Skill Market Failed: {e}` end
 	j.dn = true
 	if ge.__FmM ~= j or not j.why then return end
@@ -5959,7 +6088,7 @@ local function ru(j, id, il)
 	return true
 end
 
-local function rj(j)
+function U.rj(j)
 	local nm = L.Flags.rd
 	local id = ri[nm]
 	if not id then j.why = "Auto Buy Rod Failed: No Rod Selected"; return end
@@ -5993,7 +6122,7 @@ local function rj(j)
 end
 
 local rk
-local function rh()
+function U.rh()
 	local o = ge.__FmR
 	if o then
 		o.st = "Stopped"
@@ -6002,7 +6131,7 @@ local function rh()
 	end
 	local j = {st = "Running", dn = false, bz = false, rq = false, by = false}
 	ge.__FmR = j
-	local ok, e = cx(rj, j)
+	local ok, e = cx(U.rj, j)
 	if not ok then j.why = `Auto Buy Rod Failed: {e}` end
 	j.dn = true
 	if ge.__FmR ~= j or not j.why then return end
@@ -6052,10 +6181,11 @@ ft = gt:Toggle({Name = "Auto Fish", Flag = "af", Callback = function(v)
 		if o.bz and (o.s.fp or o.s.rl) and not (o.s.cr or o.s.rr) then o.fq = true else o.st = "Stopped" end
 	end
 end})
-gt:Toggle({Name = "Auto Boss", Flag = "ab"})
+ge.__FmTogX = {ab = gt:Toggle({Name = "Auto Boss", Flag = "ab"})}
 ge.__FmIBT = gt:Toggle({Name = "Auto Island Boss", Flag = "ib"})
 gt:Dropdown({Name = "Island Boss Priority", Options = {"First", "After Quests"}, Default = "First", Flag = "ip"})
-gt:Toggle({Name = "Auto Island Quest (Hard)", Flag = "hq"})
+ge.__FmTogX.hq = gt:Toggle({Name = "Auto Island Quest (Hard)", Flag = "hq"})
+gt:Toggle({Name = "Dry Run (Log Island Choice)", Flag = "dr"})
 
 do
 	local qq, qb, kz = {}, {qa = "Auto Rod Quest", ka = "Auto Skill Quest", au = "Auto Newest Island", dq = "Auto Daily Quest", ya = "Auto Soul Quest", tk = "Auto Raid", rw = "Auto Rainbow Boss"}, {}
@@ -6096,7 +6226,7 @@ do
 	gt:Section({Name = "Soul"})
 	gt:Dropdown({Name = "Select Soul Quest", Options = qgz, Default = {}, Multi = true, Flag = "ys"})
 	qq.ya = gt:Toggle({Name = "Auto Soul Quest", Flag = "ya", Callback = qo("ya")})
-	ge.__FmTog = {qa = qq.qa, ka = qq.ka, ya = qq.ya}
+	ge.__FmTog = {qa = qq.qa, ka = qq.ka, ya = qq.ya, rw = qq.rw, tk = qq.tk}
 end
 
 gt:Section({Name = "Sell"})
@@ -6106,7 +6236,7 @@ gt:Toggle({Name = "Keep Quest Fish", Default = true, Flag = "pq"})
 
 local tz, qtx = gw:Tab({Name = "Status", Icon = "trophy"}), `Iq{game:GetService("HttpService"):GenerateGUID(false)}`
 tz:Section({Name = "Island Quest"})
-local iql = tz:Label({Text = qtx})
+U.iql = tz:Label({Text = qtx})
 local rtx = `Rq{game:GetService("HttpService"):GenerateGUID(false)}`
 tz:Section({Name = "Rod Quest"})
 local rql = tz:Label({Text = rtx})
@@ -6132,12 +6262,12 @@ local tm = gw:Tab({Name = "Misc", Icon = "four-squares-grid"})
 tm:Section({Name = "Unit"})
 tm:Dropdown({Name = "Delete Rarity", Options = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical"}, Default = {}, Multi = true, Flag = "ur"})
 xk = tm:Toggle({Name = "Auto Delete Unit", Flag = "ua", Callback = function(v)
-	if v then wg("ua", xy) elseif ge.__FmU then ge.__FmU.st = "Stopped" end
+	if v then wg("ua", U.xy) elseif ge.__FmU then ge.__FmU.st = "Stopped" end
 end})
 tm:Section({Name = "Aura"})
 tm:Dropdown({Name = "Delete Rarity", Options = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical", "Divine"}, Default = {}, Multi = true, Flag = "xr"})
 xz = tm:Toggle({Name = "Auto Delete Aura", Flag = "xa", Callback = function(v)
-	if v then wg("xa", xw) elseif ge.__FmO then ge.__FmO.st = "Stopped" end
+	if v then wg("xa", U.xw) elseif ge.__FmO then ge.__FmO.st = "Stopped" end
 end})
 
 local tq = gw:Tab({Name = "Shop", Icon = "shopping-basket"})
@@ -6145,7 +6275,7 @@ tq:Section({Name = "Gacha"})
 tq:Dropdown({Name = "Select Gacha", Options = ga, Default = "Skill Master", Flag = "gk"})
 tq:Dropdown({Name = "Select Roll", Options = {"x1", "x10"}, Default = "x1", Flag = "gr"})
 gs = tq:Toggle({Name = "Auto Roll", Flag = "gs", Callback = function(v)
-	if v then wg("gs", gg) else
+	if v then wg("gs", U.gg) else
 		ge.__FmGT = (ge.__FmGT or 0) + 1
 		if ge.__FmG then ge.__FmG.st = "Stopped" end
 	end
@@ -6157,7 +6287,7 @@ tq:TextBox({Name = "Max Rolls Per Session", Placeholder = "0 = unlimited", Flag 
 tq:Section({Name = "Skill Market"})
 tq:Dropdown({Name = "Select Skills", Options = mz, Default = {}, Multi = true, Flag = "mm"})
 mk = tq:Toggle({Name = "Auto Buy Skill Market", Flag = "ma", Callback = function(v)
-	if v then wg("ma", mg) elseif ge.__FmM then ge.__FmM.st = "Stopped" end
+	if v then wg("ma", U.mg) elseif ge.__FmM then ge.__FmM.st = "Stopped" end
 end})
 tq:Section({Name = "Rod Market"})
 tq:Dropdown({Name = "Select Rod", Options = rz, Flag = "rd"})
@@ -6166,7 +6296,7 @@ rk = tq:Toggle({Name = "Auto Buy Rod", Flag = "rb", Callback = function(v)
 		wg("rb", function()
 			if it then it:Set(false) end
 			if nk then nk:Set(false) end
-			rh()
+			U.rh()
 		end)
 	elseif ge.__FmR then ge.__FmR.st = "Stopped" end
 end})
@@ -6179,7 +6309,7 @@ it = tl:Toggle({Name = "Auto Island", Flag = "ai", Callback = function(v)
 		wg("ai", function()
 			if rk then rk:Set(false) end
 			if nk then nk:Set(false) end
-			is()
+			U.is()
 		end)
 	elseif ge.__FmI then ge.__FmI.st = "Stopped" end
 end})
@@ -6190,7 +6320,7 @@ nk = tl:Toggle({Name = "Teleport To NPC", Flag = "tv", Callback = function(v)
 		wg("tv", function()
 			if it then it:Set(false) end
 			if rk then rk:Set(false) end
-			ny()
+			U.ny()
 		end)
 	elseif ge.__FmT then ge.__FmT.st = "Stopped" end
 end})
@@ -6329,7 +6459,7 @@ do
 	if ok then eo = {a, b, rz2} else gw:Notify({Title = "Visual", Text = "Effect List Failed: Catalog Error"}) end
 end
 
-local function ep(n, id)
+function U.ep(n, id)
 	ez.w[n] = id
 	lp:SetAttribute(n, id or ez.o[n])
 	if ez.rw then ez.rw() end
@@ -6338,8 +6468,8 @@ end
 if eo then
 	local tv = gw:Tab({Name = "Visual", Icon = "eye"})
 	tv:Section({Name = "Effect"})
-	tv:Dropdown({Name = "Rod Skin", Options = eo[1][1], Default = "Default", Flag = "es", Callback = function(v) ep("RodSkinId", eo[1][2][v]) end})
-	tv:Dropdown({Name = "Aura", Options = eo[2][1], Default = "Default", Flag = "ea", Callback = function(v) ep("AuraCatalogId", eo[2][2][v]) end})
+	tv:Dropdown({Name = "Rod Skin", Options = eo[1][1], Default = "Default", Flag = "es", Callback = function(v) U.ep("RodSkinId", eo[1][2][v]) end})
+	tv:Dropdown({Name = "Aura", Options = eo[2][1], Default = "Default", Flag = "ea", Callback = function(v) U.ep("AuraCatalogId", eo[2][2][v]) end})
 end
 
 local function zp()
@@ -6428,14 +6558,14 @@ local function zp()
 	return true
 end
 
-local lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+U.lgd = {["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
 		for _, e in T.Rows do
 			if not e.Label then continue end
 			e.en = e.en or e.Name
-			e.Name = lgv.v and lgd[e.en] or e.en
+			e.Name = lgv.v and U.lgd[e.en] or e.en
 			e.Label.Text = e.Name
 		end
 	end
@@ -6523,7 +6653,7 @@ task.spawn(function()
 		task.wait(0.5)
 		local sk, se = pcall(function()
 			local f, ok, w = ge.__FmF, true, false
-			if zy.on and os.clock() >= zy.nt then ok, w = cx(zw) end
+			if zy.on and os.clock() >= zy.nt then ok, w = cx(U.zw) end
 			if not (ok and w) then
 				zy.rq = false
 			elseif f and not f.dn and f.st == "Running" then
@@ -6547,7 +6677,8 @@ do
 	local H = getgenv().__FmHook
 	H.F = L.Flags
 	ts:TextBox({Name = "Webhook URL", Placeholder = "https://discord.com/api/webhooks/...", Flag = "hu"})
-	ts:TextBox({Name = "Ping User ID", Placeholder = "optional", Flag = "hp"})
+	ts:TextBox({Name = "Ping User ID", Placeholder = "Discord user ID (optional)", Flag = "hp"})
+	ts:Dropdown({Name = "Ping Events", Options = H.evs, Default = table.clone(H.pingDef), Multi = true, Flag = "hg"})
 	ts:Dropdown({Name = "Webhook Min Rarity", Options = ra, Default = "Legendary", Flag = "hr"})
 	ts:Dropdown({Name = "Webhook Events", Options = H.evs, Default = table.clone(H.evs), Multi = true, Flag = "hv"})
 	ts:TextBox({Name = "Webhook Summary (minutes)", Placeholder = "60 (0 = off)", Flag = "hm"})
@@ -6695,6 +6826,36 @@ do
 			end
 		end)
 		if not okE then zx(`[Compat] Enum Check Error: {tostring(errE):sub(1, 80)}`) end
+	end)
+	-- (v1.19.0) Tự kiểm tra khi khởi động: các trường U đã khai báo, và mã trạng thái game khớp số được viết cứng trong code
+	task.spawn(function()
+		task.wait(25)
+		local bad = {}
+		local expect = {"bh", "bo", "br", "bv", "dy", "eq", "gd", "gg", "gl", "hx", "iq", "is", "le", "lz", "mg", "ml", "ny", "rh", "rj", "rl", "ub", "ug", "uh", "uq", "uz", "wm", "wy", "xo", "xu", "xw", "xy", "zd", "zg", "zm", "zw", "ep", "gf", "gn", "pull", "brk", "sv"}
+		for _, n in expect do
+			if U[n] == nil then bad[#bad + 1] = `U.{n}` end
+		end
+		local function en(m, sub)
+			local t = md("Data", "Enums", m)
+			return type(t) == "table" and t[sub] or nil
+		end
+		local function ck(label, t, k, v)
+			if type(t) ~= "table" then bad[#bad + 1] = `{label} missing` return end
+			if t[k] ~= v then bad[#bad + 1] = `{label}.{k}={tostring(t[k])} (code expects {v})` end
+		end
+		local sp, se = en("SpawnEnums", "SetSpawnStatus"), en("SellEnums", "Status")
+		ck("SetSpawnStatus", sp, "NotReady", 1)
+		ck("SetSpawnStatus", sp, "OutOfRange", 2)
+		ck("SetSpawnStatus", sp, "Locked", 3)
+		ck("SellStatus", se, "OutOfRange", 1)
+		ck("SellStatus", se, "Empty", 3)
+		ck("SellStatus", se, "Busy", 8)
+		if #bad > 0 then
+			zx(`[SelfCheck] Failed {#bad}: {table.concat(bad, ", "):sub(1, 400)}`)
+			H.send("Game Update", "Self Check Failed", table.concat(bad, "\n"):sub(1, 900), 15548997, true, "selfchk", 3600)
+		else
+			zx(`[SelfCheck] OK | {#expect} U Entries, Status Enums Match`)
+		end
 	end)
 	ts:Button({Name = "Test Webhook", Callback = function()
 		task.spawn(function()
@@ -6959,7 +7120,7 @@ do
 	end)
 end
 
-local function bh()
+function U.bh()
 	for _, x in ge.__FmB or {} do
 		pcall(function() x:Disconnect() end)
 		pcall(function() x:Destroy() end)
@@ -7071,9 +7232,9 @@ local function bh()
 	end))
 end
 
-task.spawn(bh)
+task.spawn(U.bh)
 
-local function iq()
+function U.iq()
 	local o = ge.__FmQ
 	if o then
 		o.on = false
@@ -7104,7 +7265,7 @@ local function iq()
 	fql.gr:Set("Loading...")
 	fql.gh:Set("Loading...")
 	fql.b:Set("Loading...")
-	iql:Set("Loading...")
+	U.iql:Set("Loading...")
 	rql:Set("Loading...")
 	yql:Set("Loading...")
 	sql:Set("Loading...")
@@ -7415,7 +7576,7 @@ local function iq()
 				local hn = v[4] and (lb and ` <font color="#96938C">- {v[4]}</font>` or ` - {v[4]}`) or ""
 				table.insert(t, (lb and `<font color="#{v[2] >= v[3] and "78C882" or "D66A5E"}">{x}</font>` or x) .. hn)
 			end
-			iql:Set(table.concat(t, "\n"))
+			U.iql:Set(table.concat(t, "\n"))
 		end
 		local ok2, r2 = cx(rd, "qs")
 		if ok2 then rql:Set(rs(r2, rb)) end
@@ -7435,4 +7596,4 @@ local function iq()
 	end
 end
 
-task.spawn(iq)
+task.spawn(U.iq)
