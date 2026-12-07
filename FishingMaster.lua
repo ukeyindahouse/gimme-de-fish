@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.20.1 (2026-12-07)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.20.1"
+-- Version: v1.20.3 (2026-12-07)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.20.3"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -492,8 +492,8 @@ do
 					bump(fast, "Status " .. fs .. " / Arrived " .. ar .. " / " .. pst, n)
 				end
 				-- (v1.20.1) gom nguyên văn các dòng chẩn đoán warp / đặt spawn để in trong báo cáo
-				if (msg:find("[Warp]", 1, true) and (msg:find("NPC Table", 1, true) or msg:find("Before Set Spawn", 1, true) or msg:find("Region Event", 1, true) or msg:find("Portal Dist", 1, true))) or msg:find("Rejected Twice", 1, true) then
-					warpDiag[#warpDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 200) .. (n > 1 and " x" .. n or "")
+				if (msg:find("[Warp]", 1, true) and (msg:find("NPC Table", 1, true) or msg:find("Before Set Spawn", 1, true) or msg:find("Region Event", 1, true) or msg:find("Near Interactives", 1, true) or msg:find("Portal Dist", 1, true))) or msg:find("Rejected Twice", 1, true) then
+					warpDiag[#warpDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 230) .. (n > 1 and " x" .. n or "")
 				end
 				if msg:find("Fast Travel Failed", 1, true) then
 					fastFailed += n
@@ -637,8 +637,8 @@ do
 		end
 
 		if #warpDiag > 0 then
-			add("\n## Chẩn đoán warp / đặt spawn (" .. #warpDiag .. " dòng, hiện 12 dòng cuối)")
-			for i = math.max(1, #warpDiag - 11), #warpDiag do
+			add("\n## Chẩn đoán warp / đặt spawn (" .. #warpDiag .. " dòng, hiện 16 dòng cuối)")
+			for i = math.max(1, #warpDiag - 15), #warpDiag do
 				add("  " .. warpDiag[i])
 			end
 		end
@@ -1981,7 +1981,8 @@ function U.wy(f, id, mp, h, o)
 	end
 	-- (v1.15.4) Spawn Not Set (2) = OutOfRange dù tự báo ~4 stud: chờ server nhận vị trí rồi ghi khoảng cách thực
 	-- (v1.20.0) lần thử lại: tiến sát NPC bằng cách đi dần (~20 stud/s) thay vì dịch tức thời
-	if f.wwalk and f.st == "Running" then
+	-- (v1.20.3) tắt thử nghiệm đi dần: báo cáo v1.20.1 cho thấy không giúp (cùng OutOfRange), trong khi v1.17.0 thử lại sau khi đứng yên lại thành công
+	if false and f.wwalk and f.st == "Running" then
 		local tp = npp + Vector3.new(3, 3, 0)
 		cf = CFrame.new(npp + Vector3.new(24, 3, 0))
 		task.wait(0.6)
@@ -1995,16 +1996,32 @@ function U.wy(f, id, mp, h, o)
 		end
 	end
 	task.wait(0.7)
-	zx(`[Warp] {id} | Before Set Spawn | Dist To NPC {r.Parent and math.floor((r.Position - npp).Magnitude) or "?"} | Pos {zn(r.Parent and r.Position)} | NPC {zn(npp)} | Pulled {o.pulls or 0} | Walk {f.wwalk and "Yes" or "No"}`)
-	local dl, na = os.clock() + 9, 0
+	-- (v1.20.2) liệt kê các Interactive gần nhân vật (tối đa 6, trong 60 stud) để biết NPC đặt spawn thật của đảo
+	pcall(function()
+		local near = {}
+		for _, x in game:GetService("CollectionService"):GetTagged("Interactive") do
+			local pp = x:IsA("Model") and x:GetPivot().Position or x:IsA("BasePart") and x.Position or nil
+			if pp and r.Parent then
+				local dd = (pp - r.Position).Magnitude
+				if dd <= 60 then near[#near + 1] = {tostring(x:GetAttribute("InteractiveId")), math.floor(dd)} end
+			end
+		end
+		table.sort(near, function(a, b) return a[2] < b[2] end)
+		local o2 = {}
+		for i = 1, math.min(#near, 6) do o2[i] = `{near[i][1]} {near[i][2]}` end
+		zx(`[Warp] {id} | Near Interactives {#o2 > 0 and table.concat(o2, ", ") or "None"}`)
+	end)
+	zx(`[Warp] {id} | Before Set Spawn | Dist To NPC {r.Parent and math.floor((r.Position - npp).Magnitude) or "?"} | Pos {zn(r.Parent and r.Position)} | NPC {zn(npp)} | Pulled {o.pulls or 0} | Walk Off`)
+	local dl, na = os.clock() + 24, 0
 	local spk = md("Data", "Packets", "SpawnPackets").SetSpawnAtUnlockNPC
-	local lx2
+	local lx2, dlg
 	while not ok and os.clock() < dl and f.st == "Running" do
 		na += 1
 		-- (1) hành động "Set Spawn" của hội thoại NPC (cách gốc của game)
 		local dn2 = false
 		task.spawn(function()
-			pcall(function() sp.CreateAction(true, {}, {}).on_select(function(x) lx2, dn2 = x, true end) end)
+			local okd, ed = pcall(function() sp.CreateAction(true, {}, {}).on_select(function(x) lx2, dn2 = x, true end) end)
+			dlg = okd and "Returned" or "Err " .. tostring(ed):sub(1, 70)
 			dn2 = true
 		end)
 		local d1 = os.clock() + 2
@@ -2028,12 +2045,12 @@ function U.wy(f, id, mp, h, o)
 		-- (v1.17.0) SetSpawnStatus: 1 NotReady (chờ), 2 OutOfRange (dịch sát NPC hơn rồi thử lại), 3 Locked (không thử nữa)
 		if not ok and lx == 3 then break end
 		if not ok and lx == 2 then
-			cf = CFrame.new(npp + Vector3.new(2, 3, 0))
-			task.wait(0.8)
+			-- (v1.20.3) 16:34 (v1.17.0): thất bại 3 lần rồi thử lại sau ~4s đứng yên thì Ok ngay lần đầu; không dịch lại, chỉ chờ server nhận vị trí
+			task.wait(2.5)
 		elseif not ok and lx == 1 then
 			task.wait(1.5)
 		end
-		if not ok and na >= 3 then break end
+		if not ok and na >= 6 then break end
 		if not ok then task.wait(0.3) end
 	end
 	if ok then
@@ -2041,7 +2058,7 @@ function U.wy(f, id, mp, h, o)
 		repeat task.wait() until (pd() or {}).SpawnIsland == id or os.clock() > d3 or f.st ~= "Running"
 	end
 	o.hb:Disconnect()
-	zx(`[Warp] {id} | Region Event {rg and "Yes" or "No"} | Set Spawn {ok and "Ok" or "Failed"} After {na} Tries | Result {rv.stName(lx)} | Dialogue {tostring(lx2)} | Spawn Island {(pd() or {}).SpawnIsland or "?"}`)
+	zx(`[Warp] {id} | Region Event {rg and "Yes" or "No"} | Set Spawn {ok and "Ok" or "Failed"} After {na} Tries | Result {rv.stName(lx)} | Dialogue {tostring(lx2)} {dlg or "Pending"} | Spawn Island {(pd() or {}).SpawnIsland or "?"}`)
 	if f.st ~= "Running" then return nil end
 	if not ok then return nil, `Warp Failed: Spawn Not Set ({rv.stName(lx)})` end
 	if (pd() or {}).SpawnIsland ~= id then return nil, "Warp Failed: Spawn Island Unchanged" end
@@ -2132,7 +2149,8 @@ local function wx(f, id)
 			local hb = game:GetService("RunService").Heartbeat:Connect(function()
 				if r.Parent then r.AssemblyLinearVelocity, r.CFrame = Vector3.zero, cf end
 			end)
-			task.wait(0.8)
+			-- (v1.20.3) báo cáo v1.20.1: dịch <= 38 stud tới cổng thì Status 0, dịch >= 89 stud thì Status 2 (4/4 lần). Nghi server chưa nhận vị trí mới sau bước nhảy xa; giữ lâu hơn theo khoảng cách (tối đa 5s)
+			task.wait(math.clamp(0.8 + d / 30, 0.8, 5))
 			return hb, d
 		end
 		local okn, hb, nd = pcall(ftn)
@@ -2140,21 +2158,31 @@ local function wx(f, id)
 			zx(`[Warp] Fast Travel Near Portal Error: {tostring(hb):sub(1, 80)}`)
 			hb, nd = nil, nil
 		end
-		local fin, st = false, nil
+		-- (v1.20.2) thời gian kể từ lần Fast Travel trước (kiểm tra giả thuyết cooldown)
+		local sinceTry = f.ftt and math.floor(os.clock() - f.ftt) or "-"
+		local sinceOk = f.fto and math.floor(os.clock() - f.fto) or "-"
+		f.ftt = os.clock()
+		local fin, st, retried = false, nil, false
 		task.spawn(function()
 			-- (v1.15.4) SpyWarp: game gửi tham số thứ 2 kiểu boolean (true -> 3, rồi false -> 0 và tới đảo); trước đây script gửi số 0
 			-- (v1.20.0) bỏ lần thử Fire(id, true): game gọi true trước và nhận 3 (từ chối), tham số này có thể là kiểu trả phí; chỉ dùng false
 			local s1, r1 = pcall(function() return pk:Fire(id, false) end)
+			-- (v1.20.3) Status 2 sau khi đã dịch tới cổng: giữ nguyên chỗ 3s rồi gửi lại một lần
+			if s1 and r1 == 2 and hb and f.st == "Running" then
+				retried = true
+				task.wait(3)
+				s1, r1 = pcall(function() return pk:Fire(id, false) end)
+			end
 			st = s1 and r1 or ("err:" .. tostring(r1):sub(1, 60))
 			fin = true
 		end)
-		local d2 = os.clock() + 5
+		local d2 = os.clock() + 9
 		repeat task.wait(0.1) until fin or os.clock() > d2 or f.st ~= "Running"
 		if hb then hb:Disconnect() end
 		local d3 = os.clock() + (type(st) == "number" and 10 or 8)
 		repeat task.wait(0.2) until ic() == id or os.clock() > d3 or f.st ~= "Running"
 		arrived = ic() == id
-		zx(`[Warp] Fast Travel {id} | Status {st} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"} | Portal Dist {nd or "?"}{hb and " Moved" or ""}`)
+		zx(`[Warp] Fast Travel {id} | Status {st} | Arrived {arrived and "Yes" or "No"} | Island Now {ic() ~= "" and ic() or "Sea"} | Portal Dist {nd or "?"}{hb and " Moved" or ""} | Since Last Try {sinceTry}s | Since Last Ok {sinceOk}s{retried and " | Retried" or ""}`)
 		-- (v1.20.0) bộ đếm theo đảo đích (trước đây là một biến chung f.ftn, 2 lần thất bại bất kỳ tắt luôn bước đứng sát cổng cho mọi đảo, dẫn tới Portal Dist ? và Status 2 lặp lại)
 		if nd then
 			f.ftf = f.ftf or {}
@@ -2171,6 +2199,7 @@ local function wx(f, id)
 			end
 		end
 		if arrived then
+			f.fto = os.clock()
 			task.wait(1.5)
 			wc(false, true)
 			f.ftc, f.wbc, f.wbn = 0, 0, 0
