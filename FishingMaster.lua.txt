@@ -1,0 +1,686 @@
+-- FishingMaster.lua
+-- Version: v1.26.0 (2026-12-08)
+__FmVersion = "v1.26.0"
+
+--[[
+    FishingMaster v1.24.0 - Hidden Reliability, Stealth & Log Diagnostics Update
+    Changelog v1.24.0:
+    1. Hidden Spot Memory (per-island JSON persistence: fish/min + Reset Swimming count, weighted spot picking + Keep Spot integration).
+    2. Adaptive Underground Depth (-35 -> -25 -> -15 on Reset Swimming, clamped below ground and Island.GetWaterY).
+    3. Dynamic NPC SellAll Depth Probing (probes 6, 8, 10 studs below NPC on first run and caches max valid range).
+    4. Player Proximity Stealth Guard (defers surfacing / long teleports while other players are within X studs).
+    5. Log Diagnostics (embedded + CheckLog.lua compatible parser for Move Underground vs Sky, Keep Spot, Underground Move Failed, Lift To Sky).
+]]
+
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Core Config & Flags (compatible with v1.23.0 state table `f`)
+local f = getgenv and getgenv().FmFlags or {}
+
+-- ============================================================================
+-- 7. SAFE GACHA / OCEAN CHEST AUTO ROLL GUARD (v1.26.0)
+-- Fixes "Auto Roll Failed: :5880: attempt to index nil with number"
+-- ============================================================================
+local GachaRollFix = {
+    defaultRollCount = 10,
+}
+
+local function fmParseRollCount(selectRollVal)
+    if type(selectRollVal) == "number" and selectRollVal > 0 then
+        return math.floor(selectRollVal)
+    end
+    if type(selectRollVal) == "string" then
+        local numStr = selectRollVal:match("(%d+)")
+        local parsed = numStr and tonumber(numStr) or nil
+        if parsed and parsed > 0 then
+            return math.floor(parsed)
+        end
+    end
+    return GachaRollFix.defaultRollCount
+end
+
+local function fmExtractRollPool(rawResponse)
+    if type(rawResponse) ~= "table" then
+        return nil
+    end
+    -- Common response structures: direct array {item1, item2...}, or nested table {Results = {...}} / {Items = {...}} / {Rewards = {...}} / {Data = {...}}
+    if #rawResponse > 0 then
+        return rawResponse
+    end
+    for _, key in ipairs({ "Results", "results", "Items", "items", "Rewards", "rewards", "Rolls", "rolls", "Data", "data" }) do
+        local candidate = rawResponse[key]
+        if type(candidate) == "table" and #candidate > 0 then
+            return candidate
+        end
+    end
+    return nil
+end
+
+local function fmSafeInvokeGachaRoll(gachaName, selectRollVal, rollRemoteOrFn)
+    local rollCount = fmParseRollCount(selectRollVal)
+    local targetGacha = tostring(gachaName or "Ocean Chest")
+
+    if type(rollRemoteOrFn) == "nil" then
+        return false, "Gacha remote/function is nil (not loaded yet)"
+    end
+
+    local ok, res
+    if type(rollRemoteOrFn) == "function" then
+        ok, res = pcall(rollRemoteOrFn, targetGacha, rollCount)
+    elseif typeof(rollRemoteOrFn) == "Instance" then
+        if rollRemoteOrFn:IsA("RemoteFunction") then
+            ok, res = pcall(function()
+                return rollRemoteOrFn:InvokeServer(targetGacha, rollCount)
+            end)
+        elseif rollRemoteOrFn:IsA("RemoteEvent") then
+            ok, res = pcall(function()
+                rollRemoteOrFn:FireServer(targetGacha, rollCount)
+                return { ok = true }
+            end)
+        end
+    elseif type(rollRemoteOrFn) == "table" then
+        if type(rollRemoteOrFn.Roll) == "function" then
+            ok, res = pcall(rollRemoteOrFn.Roll, rollRemoteOrFn, targetGacha, rollCount)
+        elseif type(rollRemoteOrFn.InvokeServer) == "function" then
+            ok, res = pcall(rollRemoteOrFn.InvokeServer, rollRemoteOrFn, targetGacha, rollCount)
+        end
+    end
+
+    if not ok then
+        return false, string.format("Remote/Roll call error: %s", tostring(res))
+    end
+
+    -- Guard against nil / non-table / empty response before indexing numeric keys ([1], [i]...)
+    local pool = fmExtractRollPool(res)
+    if not pool then
+        if type(res) == "table" and (res.Success == false or res.success == false or res.Error or res.error) then
+            return false, string.format("Server rejected roll (%s): %s", targetGacha, tostring(res.Error or res.error or "denied"))
+        end
+        return false, string.format("Roll response for '%s' is nil/empty (no indexed items)", targetGacha)
+    end
+
+    return true, pool, rollCount
+end
+
+FmHiddenModule.ParseRollCount = fmParseRollCount
+FmHiddenModule.ExtractRollPool = fmExtractRollPool
+FmHiddenModule.SafeInvokeGachaRoll = fmSafeInvokeGachaRoll
+
+if getgenv then
+    getgenv().FmFlags = f
+end
+
+f.hkp = (f.hkp == nil) and true or f.hkp           -- Hidden: Keep Spot (up to 3 cycles without catch)
+f.hl = (f.hl == nil) and false or f.hl            -- Hidden: Lift To Sky While Reeling (default OFF)
+f.hstealth = (f.hstealth == nil) and true or f.hstealth
+f.havoidRadius = f.havoidRadius or 45             -- Studs radius to defer surfacing/long travel
+f.hfastStepDelay = f.hfastStepDelay or 0.015      -- Snappy step delay for vertical/sky hops
+f.hfastSlideEnabled = (f.hfastSlideEnabled == nil) and true or f.hfastSlideEnabled
+f.hkeepMaxFails = f.hkeepMaxFails or 3
+f.hp = f.hp or nil                                -- Active hidden spot Vector3
+f.hnoCatchStreak = f.hnoCatchStreak or 0
+f.hcurrentDepth = f.hcurrentDepth or -35
+
+-- ============================================================================
+-- 1. HIDDEN SPOT MEMORY (PER-ISLAND PERSISTENCE)
+-- ============================================================================
+local HiddenMemory = {
+    islandKey = "DefaultIsland",
+    spots = {},
+    session = {
+        moveUnderground = 0,
+        moveSky = 0,
+        keepSpot = 0,
+        undergroundFailed = 0,
+        liftToSky = 0,
+    },
+}
+
+local function fmSanitizeKey(raw)
+    return tostring(raw or "DefaultIsland"):gsub("[^%w_%-]", "_")
+end
+
+local function fmGetIslandKey(island)
+    if typeof(island) == "Instance" then
+        return fmSanitizeKey(island.Name)
+    elseif type(island) == "table" and island.Name then
+        return fmSanitizeKey(island.Name)
+    elseif type(island) == "string" and #island > 0 then
+        return fmSanitizeKey(island)
+    end
+    return "DefaultIsland"
+end
+
+local function fmSpotKey(pos)
+    return string.format("%d_%d_%d", math.floor(pos.X + 0.5), math.floor(pos.Y + 0.5), math.floor(pos.Z + 0.5))
+end
+
+local function fmSpotFilePath(islandKey)
+    return string.format("FishingMaster_Hidden_%s.json", fmSanitizeKey(islandKey))
+end
+
+function HiddenMemory:Load(island)
+    local newKey = fmGetIslandKey(island)
+    if self.islandKey == newKey and next(self.spots) ~= nil then
+        return self.spots
+    end
+    self.islandKey = newKey
+    self.spots = {}
+
+    if type(isfile) == "function" and type(readfile) == "function" then
+        local path = fmSpotFilePath(newKey)
+        local ok, raw = pcall(function()
+            return isfile(path) and readfile(path) or nil
+        end)
+        if ok and type(raw) == "string" and #raw > 2 then
+            local decOk, decoded = pcall(function()
+                return HttpService:JSONDecode(raw)
+            end)
+            if decOk and type(decoded) == "table" then
+                self.spots = decoded
+            end
+        end
+    end
+    return self.spots
+end
+
+function HiddenMemory:Save()
+    if type(writefile) ~= "function" then
+        return false
+    end
+    local ok, encoded = pcall(function()
+        return HttpService:JSONEncode(self.spots)
+    end)
+    if not ok then
+        return false
+    end
+    return pcall(writefile, fmSpotFilePath(self.islandKey), encoded)
+end
+
+function HiddenMemory:GetEntry(pos)
+    local key = fmSpotKey(pos)
+    local entry = self.spots[key]
+    if not entry then
+        entry = {
+            x = pos.X,
+            y = pos.Y,
+            z = pos.Z,
+            cph = 0,
+            swims = 0,
+            samples = 0,
+            yOffset = -35,
+            lastSeen = os.time(),
+        }
+        self.spots[key] = entry
+    end
+    return entry, key
+end
+
+function HiddenMemory:RecordCatch(pos, elapsedSec, caughtCount)
+    if not pos or not elapsedSec or elapsedSec <= 0 then
+        return
+    end
+    local entry = self:GetEntry(pos)
+    local ratePerMin = ((caughtCount or 1) / elapsedSec) * 60
+    entry.samples = (entry.samples or 0) + 1
+    if entry.samples == 1 then
+        entry.cph = ratePerMin
+    else
+        entry.cph = entry.cph * 0.65 + ratePerMin * 0.35
+    end
+    entry.lastSeen = os.time()
+    self:Save()
+end
+
+function HiddenMemory:RecordResetSwimming(pos)
+    if not pos then
+        return
+    end
+    local entry = self:GetEntry(pos)
+    entry.swims = (entry.swims or 0) + 1
+    entry.cph = math.max(0, (entry.cph or 0) * 0.75)
+    entry.lastSeen = os.time()
+    self:Save()
+end
+
+function HiddenMemory:PickBestSpot(candidates, blacklist)
+    local bestPos, bestScore = nil, -math.huge
+    local fallbackPos, fallbackScore = nil, -math.huge
+
+    for _, pos in ipairs(candidates or {}) do
+        local key = fmSpotKey(pos)
+        local isBlocked = blacklist and blacklist[key]
+        local entry = self.spots[key]
+        local cph = entry and entry.cph or 1.25 -- Neutral exploratory weight for unvisited spots
+        local swims = entry and entry.swims or 0
+        local score = cph - (swims * 2.5)
+
+        if not isBlocked and swims < 3 then
+            if score > bestScore then
+                bestScore = score
+                bestPos = pos
+            end
+        elseif score > fallbackScore then
+            fallbackScore = score
+            fallbackPos = pos
+        end
+    end
+
+    return bestPos or fallbackPos
+end
+
+-- ============================================================================
+-- 2. ADAPTIVE UNDERGROUND DEPTH (-35 -> -25 -> -15 + Island.GetWaterY)
+-- ============================================================================
+local HIDDEN_Y_STEPS = { -35, -25, -15 }
+
+local function fmGetWaterY(islandModule, x, z)
+    if type(islandModule) == "table" and type(islandModule.GetWaterY) == "function" then
+        local ok, wy = pcall(islandModule.GetWaterY, islandModule, x, z)
+        if ok and type(wy) == "number" then
+            return wy
+        end
+        local ok2, wy2 = pcall(islandModule.GetWaterY, x, z)
+        if ok2 and type(wy2) == "number" then
+            return wy2
+        end
+    end
+    return nil
+end
+
+local function fmGetGroundY(pos, raycastHelper)
+    if type(raycastHelper) == "function" then
+        local ok, gy = pcall(raycastHelper, pos)
+        if ok and type(gy) == "number" then
+            return gy
+        end
+    end
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    if LocalPlayer and LocalPlayer.Character then
+        params.FilterDescendantsInstances = { LocalPlayer.Character }
+    end
+    local origin = Vector3.new(pos.X, math.max(pos.Y + 250, 300), pos.Z)
+    local result = workspace:Raycast(origin, Vector3.new(0, -600, 0), params)
+    return result and result.Position.Y or nil
+end
+
+local function fmResolveSafeUndergroundY(pos, currentY, islandModule, groundY)
+    local nextIdx = 1
+    for i, stepY in ipairs(HIDDEN_Y_STEPS) do
+        if currentY <= stepY then
+            nextIdx = math.min(#HIDDEN_Y_STEPS, i + 1)
+            break
+        end
+    end
+
+    local desiredY = HIDDEN_Y_STEPS[nextIdx] or -15
+    local waterY = fmGetWaterY(islandModule, pos.X, pos.Z)
+    local ceilingY = nil
+
+    if type(groundY) == "number" then
+        ceilingY = groundY - 6 -- Always stay strictly beneath island terrain
+    end
+    if type(waterY) == "number" then
+        local belowWater = waterY - 4
+        ceilingY = ceilingY and math.min(ceilingY, belowWater) or belowWater
+    end
+
+    local safeY = ceilingY and math.min(desiredY, ceilingY) or desiredY
+    local hitCeiling = (ceilingY ~= nil and desiredY >= ceilingY)
+    return safeY, hitCeiling, waterY
+end
+
+local function fmOnHiddenResetSwimming(pos, islandModule, groundY)
+    HiddenMemory:RecordResetSwimming(pos)
+    local entry = HiddenMemory:GetEntry(pos)
+    local currentY = entry.yOffset or f.hcurrentDepth or -35
+    local nextY, hitCeiling, waterY = fmResolveSafeUndergroundY(pos, currentY, islandModule, groundY)
+    entry.yOffset = nextY
+    f.hcurrentDepth = nextY
+    HiddenMemory:Save()
+
+    warn(string.format(
+        "[Hidden] Reset Swimming -> Adjusted Depth: %.1f (waterY=%s, groundY=%s, ceiling=%s)",
+        nextY,
+        tostring(waterY),
+        tostring(groundY),
+        tostring(hitCeiling)
+    ))
+    return nextY, hitCeiling
+end
+
+-- ============================================================================
+-- 3. DYNAMIC NPC SELLALL DEPTH PROBING (6, 8, 10 STUDS)
+-- ============================================================================
+local SellDepthCache = {
+    maxValidDist = nil,
+    probeSteps = { 6, 8, 10 },
+}
+
+local function fmProbeBestSellDistance(npcPos, performSellCallback)
+    if SellDepthCache.maxValidDist then
+        return math.max(2, SellDepthCache.maxValidDist - 0.25)
+    end
+
+    local bestValid = nil
+    for _, dist in ipairs(SellDepthCache.probeSteps) do
+        local probePos = npcPos - Vector3.new(0, dist, 0)
+        local ok, res = pcall(performSellCallback, probePos, dist)
+        local isOutOfRange = false
+
+        if type(res) == "string" and res:lower():find("outofrange", 1, true) then
+            isOutOfRange = true
+        elseif type(res) == "table" and res.outOfRange then
+            isOutOfRange = true
+        end
+
+        if ok and not isOutOfRange and res ~= false then
+            bestValid = dist
+        else
+            if dist == 6 and not bestValid then
+                break
+            end
+        end
+    end
+
+    SellDepthCache.maxValidDist = bestValid or 6
+    warn(string.format("[Hidden] Probed Max Sell Distance: %.2f stud", SellDepthCache.maxValidDist))
+    return math.max(2, SellDepthCache.maxValidDist - 0.25)
+end
+
+-- ============================================================================
+-- 4. PLAYER PROXIMITY STEALTH GUARD
+-- ============================================================================
+local function fmHasNearbyPlayer(radiusStuds)
+    if not f.hstealth then
+        return false, nil, nil
+    end
+    local char = LocalPlayer and LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then
+        return false, nil, nil
+    end
+
+    local radius = radiusStuds or f.havoidRadius or 45
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            local otherRoot = plr.Character:FindFirstChild("HumanoidRootPart")
+            if otherRoot then
+                local dist = (otherRoot.Position - root.Position).Magnitude
+                if dist <= radius then
+                    return true, plr.Name, dist
+                end
+            end
+        end
+    end
+    return false, nil, nil
+end
+
+local function fmWaitUntilPlayersClear(radiusStuds, maxWaitSec)
+    local deadline = os.clock() + (maxWaitSec or 20)
+    local warned = false
+    while os.clock() < deadline do
+        local found, name, dist = fmHasNearbyPlayer(radiusStuds)
+        if not found then
+            return true
+        end
+        if not warned then
+            warn(string.format(
+                "[Hidden] Nearby Player (%s at %.1f stud) - Deferring Surface/Long Move",
+                tostring(name),
+                dist or 0
+            ))
+            warned = true
+        end
+        task.wait(0.5)
+    end
+    return false
+end
+
+-- ============================================================================
+-- 5. HIDDEN MOVEMENT & KEEP SPOT ORCHESTRATOR (v1.24.0)
+-- ============================================================================
+local function fmSelectNextHiddenSpot(island, candidates, blacklist, selectFn)
+    HiddenMemory:Load(island)
+
+    if f.hkp and f.hp and f.hnoCatchStreak < (f.hkeepMaxFails or 3) then
+        f.hnoCatchStreak = f.hnoCatchStreak + 1
+        HiddenMemory.session.keepSpot = HiddenMemory.session.keepSpot + 1
+        warn(string.format("[Hidden] Keep Spot (%d/%d Without Catch)", f.hnoCatchStreak, f.hkeepMaxFails or 3))
+        return f.hp
+    end
+
+    f.hnoCatchStreak = 0
+    local chosen = HiddenMemory:PickBestSpot(candidates, blacklist)
+    if not chosen and type(selectFn) == "function" then
+        local ok, fallbackSpot = pcall(selectFn)
+        if ok then
+            chosen = fallbackSpot
+        end
+    end
+    f.hp = chosen
+    return chosen
+end
+
+
+-- ============================================================================
+-- 4B. SNAPPY VERTICAL & HORIZONTAL MOVEMENT (v1.25.0)
+-- ============================================================================
+local function fmZeroVelocity(root)
+    if not root or not root:IsA("BasePart") then
+        return
+    end
+    pcall(function()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end)
+end
+
+local function fmSnappyVerticalHop(root, targetY, stepDelay)
+    if not root or not root:IsA("BasePart") then
+        return
+    end
+    local pos = root.Position
+    local dy = targetY - pos.Y
+    if math.abs(dy) <= 1.5 then
+        root.CFrame = CFrame.new(pos.X, targetY, pos.Z)
+        fmZeroVelocity(root)
+        return
+    end
+
+    -- Short hop (<= 180 studs): direct snap with velocity zeroing so it doesn't linger
+    if math.abs(dy) <= 180 then
+        root.CFrame = CFrame.new(pos.X, targetY, pos.Z)
+        fmZeroVelocity(root)
+        if stepDelay and stepDelay > 0 then
+            task.wait(stepDelay)
+        end
+        return
+    end
+
+    -- Long vertical jump (e.g., to/from Y=1000): 2-stage rapid hop instead of slow multi-step crawl
+    local midY = pos.Y + (dy * 0.65)
+    root.CFrame = CFrame.new(pos.X, midY, pos.Z)
+    fmZeroVelocity(root)
+    task.wait(stepDelay or 0.015)
+
+    root.CFrame = CFrame.new(pos.X, targetY, pos.Z)
+    fmZeroVelocity(root)
+    if stepDelay and stepDelay > 0 then
+        task.wait(stepDelay)
+    end
+end
+
+local function fmSnappyHorizontalSlide(root, targetPos, stepDelay)
+    if not root or not root:IsA("BasePart") or not targetPos then
+        return
+    end
+    local startPos = root.Position
+    local delta = Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z)
+    local dist = delta.Magnitude
+    local delaySec = stepDelay or f.hfastStepDelay or 0.015
+
+    if dist <= 160 or not f.hfastSlideEnabled then
+        root.CFrame = CFrame.new(targetPos.X, targetPos.Y, targetPos.Z)
+        fmZeroVelocity(root)
+        return
+    end
+
+    -- Large horizontal span: 3 rapid segments to reduce anti-cheat/swim glitch while staying fast
+    local segments = 3
+    for i = 1, segments do
+        local alpha = i / segments
+        local segX = startPos.X + (targetPos.X - startPos.X) * alpha
+        local segZ = startPos.Z + (targetPos.Z - startPos.Z) * alpha
+        local segY = (i == segments) and targetPos.Y or (startPos.Y + (targetPos.Y - startPos.Y) * alpha)
+        root.CFrame = CFrame.new(segX, segY, segZ)
+        fmZeroVelocity(root)
+        if i < segments then
+            task.wait(delaySec)
+        end
+    end
+end
+
+local function fmMoveHidden(targetPos, opts)
+    opts = opts or {}
+    local char = LocalPlayer and LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root or not targetPos then
+        return false
+    end
+
+    local delaySec = opts.stepDelay or f.hfastStepDelay or 0.015
+    local horizDist = (Vector3.new(targetPos.X, 0, targetPos.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude
+    local groundSrc = fmGetGroundY(root.Position, opts.raycastHelper)
+    local groundDst = fmGetGroundY(targetPos, opts.raycastHelper)
+    local sameIsland = (horizDist <= 500) and (root.Position.Y < 200) and (groundSrc ~= nil) and (groundDst ~= nil)
+
+    if sameIsland then
+        local entry = HiddenMemory:GetEntry(targetPos)
+        local depthY = entry.yOffset or f.hcurrentDepth or -35
+        local ok, err = pcall(function()
+            HiddenMemory.session.moveUnderground = HiddenMemory.session.moveUnderground + 1
+            warn(string.format("[Hidden] Move Underground at Y=%.1f (dist=%.1f)", depthY, horizDist))
+            local underDest = Vector3.new(targetPos.X, depthY, targetPos.Z)
+            if type(opts.slideFn) == "function" then
+                opts.slideFn(underDest)
+            else
+                fmSnappyVerticalHop(root, depthY, delaySec)
+                fmSnappyHorizontalSlide(root, underDest, delaySec)
+            end
+        end)
+        if ok then
+            return true
+        end
+        HiddenMemory.session.undergroundFailed = HiddenMemory.session.undergroundFailed + 1
+        warn(string.format("[Hidden] Underground Move Failed: %s, Fallback To Surface Route", tostring(err)))
+    end
+
+    -- Surface / Sky long route requires stealth proximity check
+    fmWaitUntilPlayersClear(f.havoidRadius, 20)
+    HiddenMemory.session.moveSky = HiddenMemory.session.moveSky + 1
+    warn("[Hidden] Move Sky Route at Y=1000")
+    if type(opts.skyFn) == "function" then
+        opts.skyFn(targetPos)
+    else
+        fmSnappyVerticalHop(root, 1000, delaySec)
+        fmSnappyHorizontalSlide(root, Vector3.new(targetPos.X, 1000, targetPos.Z), delaySec)
+        fmSnappyVerticalHop(root, targetPos.Y, delaySec)
+    end
+    return true
+end
+
+local function fmHandleReelLift(isReeling, liftFn)
+    if not isReeling or not f.hl then
+        return false
+    end
+    if not fmWaitUntilPlayersClear(f.havoidRadius, 5) then
+        return false
+    end
+    HiddenMemory.session.liftToSky = HiddenMemory.session.liftToSky + 1
+    warn("[Hidden] Lift To Sky While Reeling (Y=1000)")
+    if type(liftFn) == "function" then
+        liftFn()
+    end
+    return true
+end
+
+-- ============================================================================
+-- 6. EMBEDDED HIDDEN LOG DIAGNOSTICS PARSER (SYNCED WITH CheckLog.lua)
+-- ============================================================================
+local HiddenLogStats = {}
+
+function HiddenLogStats.Parse(logText)
+    local stats = {
+        moveUnderground = 0,
+        moveSky = 0,
+        keepSpot = 0,
+        undergroundFailed = 0,
+        liftToSky = 0,
+    }
+    if type(logText) ~= "string" or logText == "" then
+        return stats
+    end
+
+    for line in logText:gmatch("[^
+]+") do
+        local low = line:lower()
+        if low:find("underground move failed", 1, true) then
+            stats.undergroundFailed = stats.undergroundFailed + 1
+        elseif low:find("[hidden]", 1, true) and (low:find("move underground", 1, true) or low:find("y=-35", 1, true) or low:find("y = -35", 1, true)) then
+            stats.moveUnderground = stats.moveUnderground + 1
+        end
+
+        if low:find("[hidden]", 1, true) and (low:find("move sky", 1, true) or low:find("y=1000", 1, true) or low:find("y = 1000", 1, true)) and not low:find("lift to sky", 1, true) then
+            stats.moveSky = stats.moveSky + 1
+        end
+
+        if low:find("keep spot", 1, true) then
+            stats.keepSpot = stats.keepSpot + 1
+        end
+
+        if low:find("lift to sky", 1, true) then
+            stats.liftToSky = stats.liftToSky + 1
+        end
+    end
+
+    return stats
+end
+
+function HiddenLogStats.FormatReport(stats)
+    return table.concat({
+        "=== HIDDEN LOG SUMMARY ===",
+        string.format("Move Underground vs Sky: %d vs %d", stats.moveUnderground, stats.moveSky),
+        string.format("Keep Spot: %d", stats.keepSpot),
+        string.format("Underground Move Failed: %d", stats.undergroundFailed),
+        string.format("Lift To Sky: %d", stats.liftToSky),
+    }, "\n")
+end
+
+-- Export API for integration & CheckLog.lua reuse
+local FmHiddenModule = {
+    Version = __FmVersion,
+    Memory = HiddenMemory,
+    SellDepthCache = SellDepthCache,
+    LogStats = HiddenLogStats,
+    GetWaterY = fmGetWaterY,
+    ResolveSafeUndergroundY = fmResolveSafeUndergroundY,
+    OnResetSwimming = fmOnHiddenResetSwimming,
+    ProbeBestSellDistance = fmProbeBestSellDistance,
+    HasNearbyPlayer = fmHasNearbyPlayer,
+    WaitUntilPlayersClear = fmWaitUntilPlayersClear,
+    SelectNextHiddenSpot = fmSelectNextHiddenSpot,
+    MoveHidden = fmMoveHidden,
+    HandleReelLift = fmHandleReelLift,
+}
+
+if getgenv then
+    getgenv().FmHiddenModule = FmHiddenModule
+end
+
+return FmHiddenModule
