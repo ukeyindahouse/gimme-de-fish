@@ -1,56 +1,100 @@
-local out = {}
-local function log(...) local t={} for _,v in {...} do t[#t+1]=tostring(v) end out[#out+1]=table.concat(t," ") end
-local lp = game:GetService("Players").LocalPlayer
+-- DumpProgression.lua v2 — khớp module paths thực tế của FishingMaster v1.23.0
+-- Chỉ đọc. Chạy trong executor khi đã vào game.
+-- Lọc: getgenv().__DumpProgFilter = "Rod" / "Quest" / "Island" / "Car" / "Skill"
+local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
-local function hit(n) n = n:lower() return n:find("teleport") or n:find("warp") or n:find("travel") or n:find("map") or n:find("compass") or n:find("pass") or n:find("entitle") or n:find("premium") or n:find("vip") or n:find("spawn") end
+local plr = Players.LocalPlayer
+local name = plr and plr.Name or "Unknown"
+local filter = (getgenv and getgenv().__DumpProgFilter) or nil
+local out = {}
+local function w(s) out[#out+1] = tostring(s) end
+local function matches(s) return not filter or filter == "" or string.find(string.lower(s), string.lower(filter), 1, true) end
 
-log("== Data.Packets (tất cả) ==")
-pcall(function() local t = {} for _, m in RS.Data.Packets:GetChildren() do t[#t+1] = m.Name end table.sort(t) log(table.concat(t, ", ")) end)
+local function req(path)
+    local x = RS
+    for _, n in ipairs(path) do
+        x = x:FindFirstChild(n)
+        if not x then return nil, "Missing: "..table.concat(path, ".", 1, #path) end
+    end
+    local ok, r = pcall(require, x)
+    return ok and r or nil, ok and nil or tostring(r)
+end
 
-log("== Controllers liên quan ==")
-pcall(function() local t = {} for _, m in RS.Controllers:GetChildren() do if hit(m.Name) then t[#t+1] = m.Name end end table.sort(t) log(table.concat(t, ", ")) end)
+local function dump(label, tbl, depth, seen)
+    if type(tbl) ~= "table" then w(label.." = "..tostring(tbl)); return end
+    seen = seen or {}
+    if seen[tbl] then w(label.." = <cycle>"); return end
+    seen[tbl] = true
+    w("["..label.."]")
+    local n = 0
+    for k, v in pairs(tbl) do
+        n = n + 1
+        if n > 200 then w("  ..."); break end
+        local ks = type(k) == "string" and k or ("["..tostring(k).."]")
+        if depth > 0 and type(v) == "table" then
+            dump(label.."."..ks, v, depth-1, seen)
+        else
+            w("  "..ks.." = "..tostring(v))
+        end
+    end
+    seen[tbl] = nil
+end
 
-log("== EntitlementConfig ==")
-pcall(function()
-	local c = require(RS.Data.Config.EntitlementConfig)
-	local function d(v, ind, depth)
-		for k, x in pairs(v) do
-			if type(x) == "table" and depth > 0 then log(ind..tostring(k)..":") d(x, ind.."  ", depth - 1)
-			elseif type(x) ~= "function" and type(x) ~= "table" then log(ind..tostring(k).." = "..tostring(x)) end
-		end
-	end
-	d(c, "", 2)
+w("=== DumpProgression v2 | "..name.." | "..os.date("%Y-%m-%d %H:%M:%S").." ===")
+w("PlaceVersion: "..tostring(game.PlaceVersion).." | Filter: "..tostring(filter or "(all)"))
+
+-- Các module CHẮC CHẮN script dùng (từ source v1.23.0)
+local targets = {
+    {"Data","Catalog","Fish"},
+    {"Data","Catalog","Car"},
+    {"Data","Catalog","Rod"},          -- giá rod (suy đoán, có thể lỗi)
+    {"Data","Config","IslandConfig"},  -- giá mở đảo
+    {"Data","Config","QuestConfig"},   -- yêu cầu quest
+    {"Data","Config","FishingConfig"}, -- Cast.BaitMaxDist
+    {"Data","Config","SuperBossConfig"},
+    {"Data","Enums"},                  -- tất cả enum
+    {"Shared","Lib","FishStorageRules"},
+    {"Shared","Lib","raidWindow"},
+    {"Shared","Lib","SpawnPointDialogue"},
+}
+for _, path in ipairs(targets) do
+    local leaf = path[#path]
+    if matches(leaf) or matches(table.concat(path, ".")) then
+        w("")
+        local d, e = req(path)
+        if d then dump(table.concat(path, "."), d, 4)
+        else w("["..table.concat(path, ".").."] "..(e or "?")) end
+    end
+end
+
+-- Player data thật (Coin, UnlockedIslands, RodEquip, BossRewards)
+local ok, pdc = pcall(function()
+    local c = RS:FindFirstChild("Controllers")
+    local m = c and c:FindFirstChild("PlayerDataV2Controller")
+    return m and require(m)
 end)
-
-log("== PlayerData: khoá nghi là gamepass/entitlement ==")
-pcall(function()
-	local d = require(RS.Controllers.PlayerDataV2Controller):Fetch()
-	for k, v in pairs(d) do
-		if hit(tostring(k)) then log(tostring(k), type(v) == "table" and "table" or tostring(v)) end
-	end
-end)
-
-log("== Nút trên màn hình liên quan ==")
-pcall(function()
-	local seen = {}
-	for _, o in lp.PlayerGui:GetDescendants() do
-		if (o:IsA("GuiButton")) and hit(o.Name) and not seen[o.Name] then
-			seen[o.Name] = true
-			log((o:GetFullName():gsub("^.-PlayerGui%.", "")))
-		end
-	end
-end)
+if ok and pdc and pdc.Fetch then
+    w("")
+    w("[PlayerData via rv.PlayerDataV2Controller:Fetch()]")
+    local ok2, d = pcall(function() return pdc:Fetch() end)
+    if ok2 and type(d) == "table" then
+        for _, k in ipairs({"Coin","Gem","RodEquip","UnlockedIslands","SpawnIsland","Entitlements"}) do
+            w("  "..k.." = "..tostring(d[k]))
+        end
+        if type(d.Rods) == "table" then
+            w("  Rods (sở hữu):")
+            for id, r in pairs(d.Rods) do
+                local sl = r.BookSlots and #r.BookSlots or 0
+                w("    "..id.." | BookSlots "..sl)
+            end
+        end
+    end
+end
 
 local text = table.concat(out, "\n")
-pcall(function() setclipboard(text) end)
-local gui = Instance.new("ScreenGui") gui.ResetOnSpawn=false
-gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
-local box = Instance.new("TextBox")
-box.Size, box.Position = UDim2.fromScale(0.92,0.7), UDim2.fromScale(0.04,0.1)
-box.MultiLine, box.TextWrapped, box.ClearTextOnFocus = true,true,false
-box.TextXAlignment, box.TextYAlignment = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
-box.TextSize, box.Font = 12, Enum.Font.Code
-box.TextColor3, box.BackgroundColor3 = Color3.new(1,1,1), Color3.fromRGB(20,20,20)
-box.Text = text box.Parent = gui
-local x = Instance.new("TextButton") x.Size,x.Position,x.Text = UDim2.fromOffset(60,36),UDim2.fromScale(0.04,0.03),"Đóng"
-x.Parent = gui x.MouseButton1Click:Connect(function() gui:Destroy() end)
+w("")
+w("=== END ("..#out.." lines) ===")
+text = table.concat(out, "\n")
+pcall(function() if writefile then writefile(name.."_ProgressionDump.txt", text) end end)
+pcall(function() if setclipboard then setclipboard(text) end end)
+print("[DumpProgression] Done. "..(#text).." chars -> "..name.."_ProgressionDump.txt")
