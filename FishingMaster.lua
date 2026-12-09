@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.28.0 (2026-12-09)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.28.0"
+-- Version: v1.28.1 (2026-12-09)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.28.1"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -40,6 +40,25 @@ do
 		if v == nil then
 			local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Controllers")
 			local m = folder and folder:FindFirstChild(tostring(k))
+			if not m and folder then
+				-- (v1.28.1) Controller bị đổi tên (ví dụ EquipmentsController -> EquipmentController): thử vài tên gần giống
+				local sk0, alts = tostring(k), {}
+				local a1 = sk0:gsub("sController$", "Controller")
+				if a1 ~= sk0 then alts[#alts + 1] = a1 end
+				if not sk0:find("Controller$") then alts[#alts + 1] = sk0 .. "Controller" end
+				local a2 = sk0:gsub("Controller$", "")
+				if a2 ~= sk0 then alts[#alts + 1] = a2 end
+				for _, a in alts do
+					local mm = folder:FindFirstChild(a)
+					if mm and mm:IsA("ModuleScript") then
+						m = mm
+						local ge0 = getgenv()
+						ge0.__FmAlias = ge0.__FmAlias or {}
+						ge0.__FmAlias[sk0] = a
+						break
+					end
+				end
+			end
 			if m and m:IsA("ModuleScript") then
 				local ok, r = pcall(require, m)
 				if ok then v = r end
@@ -102,6 +121,10 @@ local function zx(t, nw)
 	g.dt = true
 	task.delay(2, wr)
 end
+-- (v1.28.1) báo alias controller đã dùng (một lần, sau khi khởi động)
+task.delay(15, function()
+	for k, v in (getgenv().__FmAlias or {}) do pcall(zx, `[Compat] Controller Alias: {k} -> {v}`) end
+end)
 
 -- [Log] Cắt bớt log cũ khi file quá lớn (mỗi bản ghi là một dòng nên cắt ở đầu dòng; do...end: không tốn local cấp cao nhất)
 do
@@ -424,6 +447,7 @@ do
 		local bossSkip, bossMisc, compat = {}, {}, {}
 		local dists = {}
 		local warpDiag = {}
+		local restDiag = {}
 		local fastFailed, givingUp, safe = 0, 0, 0
 		local versions, verOrder, curVer = {}, {}, "?"
 		local startupOk, startupMiss, placeChanges, webhookFail, watchdog, trimmed = 0, {}, {}, {}, 0, 0
@@ -498,6 +522,9 @@ do
 				-- (v1.20.1) gom nguyên văn các dòng chẩn đoán warp / đặt spawn để in trong báo cáo
 				if (msg:find("[Warp]", 1, true) and (msg:find("NPC Table", 1, true) or msg:find("Before Set Spawn", 1, true) or msg:find("Region Event", 1, true) or msg:find("Near Interactives", 1, true) or msg:find("Portal Dist", 1, true))) or msg:find("Rejected Twice", 1, true) then
 					warpDiag[#warpDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 230) .. (n > 1 and " x" .. n or "")
+				end
+				if msg:find("[Rest]", 1, true) or msg:find("[Skill] No Skill", 1, true) or msg:find("Controller Alias", 1, true) or msg:find("[Fish] Island Locked", 1, true) then
+					restDiag[#restDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 230) .. (n > 1 and " x" .. n or "")
 				end
 				if msg:find("Fast Travel Failed", 1, true) then
 					fastFailed += n
@@ -644,6 +671,13 @@ do
 			add("\n## Chẩn đoán warp / đặt spawn (" .. #warpDiag .. " dòng, hiện 16 dòng cuối)")
 			for i = math.max(1, #warpDiag - 15), #warpDiag do
 				add("  " .. warpDiag[i])
+			end
+		end
+
+		if #restDiag > 0 then
+			add("\n## Máu / Năng lượng / Skill / Đảo khóa (" .. #restDiag .. " dòng, hiện 16 dòng cuối)")
+			for i = math.max(1, #restDiag - 15), #restDiag do
+				add("  " .. restDiag[i])
 			end
 		end
 
@@ -3229,8 +3263,34 @@ function U.fv()
 end
 
 -- Nghỉ khi HP hoặc Energy < 20%: đứng im tới khi cả hai >= 90%.
+function U.fa()
+	local c, _, h = lc()
+	local o = {}
+	for _, x in {{"Char", c}, {"Player", lp}, {"Hum", h}} do
+		local ob = x[2]
+		if ob then
+			for k, v in ob:GetAttributes() do
+				local n = tostring(k):lower()
+				if type(v) == "number" and (n:find("health") or n:find("hp") or n:find("energy") or n:find("stamina") or n:find("vital")) then
+					o[#o + 1] = `{x[1]}.{k}={math.floor(v * 100) / 100}`
+				end
+			end
+		end
+	end
+	local d = pd()
+	for k, v in d or {} do
+		local n = tostring(k):lower()
+		if n:find("health") or n:find("hp") or n:find("energy") or n:find("vital") or n:find("stamina") then
+			o[#o + 1] = `Data.{k}={type(v) == "number" and v or type(v)}`
+		end
+	end
+	zx(`[Rest] Vitals Attrs: {#o > 0 and table.concat(o, ", ", 1, math.min(#o, 20)) or "None"} | Humanoid {h and `{math.floor(h.Health)}/{math.floor(h.MaxHealth)}` or "?"}`)
+end
+
 function U.fl(f)
 	local hp, en = U.fv()
+	if not f.fvd then f.fvd = true; pcall(U.fa) end
+	zv(f, "fvs", `{hp and math.floor(hp * 10) or "?"}/{en and math.floor(en * 10) or "?"}`, `[Rest] Vitals HP {hp and math.floor(hp * 100) or "?"}% Energy {en and math.floor(en * 100) or "?"}%`)
 	if not en then zv(f, "fve", "1", "[Rest] Energy Source Not Found, Using HP Only") end
 	local low = (hp and hp < 0.2) or (en and en < 0.2)
 	local ok = (not hp or hp >= 0.9) and (not en or en >= 0.9)
@@ -3655,7 +3715,7 @@ local function ss(f)
 		local _, mi, _, nd = f.tq()
 		tm = nd and mi
 	end
-	if f.fp() and not bp and L.Flags.fv ~= false and U.fl(f) then
+	if not bp and L.Flags.fv ~= false and U.fl(f) then
 		local dl = os.clock() + 120
 		repeat task.wait(1) until not U.fl(f) or os.clock() > dl or f.st ~= "Running"
 		if f.st ~= "Running" then return nil end
@@ -6496,7 +6556,9 @@ local function ru(j, id, il)
 	if r == nil then return nil, "No Response" end
 	if r ~= true then return nil, "Purchase Refused" end
 	j.by = true
-	if rv.EquipmentsController.EquipmentEquip:Fire("rod", id) ~= true then return nil, "Equip Refused" end
+	local eqc = rv.EquipmentsController
+	if not eqc then return nil, "No EquipmentsController" end
+	if eqc.EquipmentEquip:Fire("rod", id) ~= true then return nil, "Equip Refused" end
 	local dl = os.clock() + 5
 	repeat task.wait(0.1) until pd().RodEquip == id or os.clock() > dl
 	if pd().RodEquip ~= id then return nil, "Equip Timeout" end
@@ -6672,7 +6734,7 @@ do
 	end})
 
 	gt:Toggle({Name = "Full: Auto Buy Rods", Default = true, Flag = "fr"})
-	gt:Toggle({Name = "Full: Rest When HP/Energy Low", Default = true, Flag = "fv"})
+	gt:Toggle({Name = "Rest When HP/Energy Low", Default = true, Flag = "fv"})
 
 	gt:Section({Name = "Quest"})
 	qq.au = gt:Toggle({Name = "Auto Newest Island", Flag = "au", Callback = qo("au")})
@@ -7027,7 +7089,7 @@ local function zp()
 	return true
 end
 
-U.lgd = {["Full: Rest When HP/Energy Low"] = "Full: Nghỉ Khi Máu/Năng Lượng Thấp", ["Full: Auto Buy Rods"] = "Full: Tự Mua Rod", ["Auto Full (Newbie To Endgame)"] = "Tự Động Full (Người Mới Tới Endgame)", ["Hidden: Lift To Sky While Reeling"] = "Hidden: Nâng Lên Trời Khi Kéo Cá", ["Boss Skill Set"] = "Bộ Skill Đánh Boss", ["Save Current Skills As Boss Set"] = "Lưu Skill Hiện Tại Làm Bộ Đánh Boss", ["Clear Boss Skill Set"] = "Xóa Bộ Skill Đánh Boss", ["Farm Skill Rotation"] = "Xoay Chiêu Khi Farm Cá", ["Rotation Interval (Min)"] = "Chu Kỳ Xoay Chiêu (Phút)", ["Auto All (One Button)"] = "Tự Động Tất Cả (1 Nút)", ["All In One"] = "Tất Cả Trong Một", ["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+U.lgd = {["Rest When HP/Energy Low"] = "Nghỉ Khi Máu/Năng Lượng Thấp", ["Full: Auto Buy Rods"] = "Full: Tự Mua Rod", ["Auto Full (Newbie To Endgame)"] = "Tự Động Full (Người Mới Tới Endgame)", ["Hidden: Lift To Sky While Reeling"] = "Hidden: Nâng Lên Trời Khi Kéo Cá", ["Boss Skill Set"] = "Bộ Skill Đánh Boss", ["Save Current Skills As Boss Set"] = "Lưu Skill Hiện Tại Làm Bộ Đánh Boss", ["Clear Boss Skill Set"] = "Xóa Bộ Skill Đánh Boss", ["Farm Skill Rotation"] = "Xoay Chiêu Khi Farm Cá", ["Rotation Interval (Min)"] = "Chu Kỳ Xoay Chiêu (Phút)", ["Auto All (One Button)"] = "Tự Động Tất Cả (1 Nút)", ["All In One"] = "Tất Cả Trong Một", ["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
