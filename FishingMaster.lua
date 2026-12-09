@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.26.0 (2026-12-09)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.26.0"
+-- Version: v1.28.0 (2026-12-09)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.28.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -1443,9 +1443,22 @@ local function rs(id, wd)
 	return #o > 0 and o[rd:NextInteger(1, #o)] or nil
 end
 
+-- (v1.27.0) Game đổi: đảo mở theo LEVEL, không còn quest mở đảo. requiredLevel lấy từ IslandConfig, không có thì ProgressionConfig.Islands.
+function U.il(id)
+	local c = md("Data", "Config", "IslandConfig")[id]
+	local rl = type(c) == "table" and c.requiredLevel or nil
+	if type(rl) ~= "number" then
+		local ok, pg = pcall(md, "Data", "Config", "ProgressionConfig")
+		local e = ok and type(pg) == "table" and type(pg.Islands) == "table" and pg.Islands[id] or nil
+		rl = type(e) == "table" and e.requiredLevel or nil
+	end
+	return type(rl) == "number" and rl or nil
+end
 local function ul(id)
 	local c, d = md("Data", "Config", "IslandConfig")[id], pd()
-	return c and c.defaultUnlocked == true or d and d.UnlockedIslands and d.UnlockedIslands[id] == true or false
+	if c and c.defaultUnlocked == true or d and d.UnlockedIslands and d.UnlockedIslands[id] == true then return true end
+	local rl = U.il(id)
+	return rl ~= nil and d ~= nil and (tonumber(d.Level) or 0) >= rl
 end
 
 local function rg(id)
@@ -3543,6 +3556,12 @@ local function ss(f)
 		end
 	end
 	local ks = sk()
+	if #ks == 0 and f.ag() then
+		-- (v1.28.0) Không còn skill: thử gắn lại bộ skill đã lưu ("Save Current Skills As Boss Set") trước khi dừng
+		pcall(f.gs, "boss")
+		ks = sk()
+		zv(f, "nse", tostring(#ks), `[Skill] No Skill Equipped, Restore Saved Set: {#ks > 0 and "OK" or "Failed (Save A Set First)"}`)
+	end
 	if #ks == 0 then return "Auto Fish Failed: No Skill Equipped" end
 	local rz, rze = nil, nil
 	if f.tk() then
@@ -3649,7 +3668,7 @@ local function ss(f)
 		if f.am() then
 			zv(f, "am", "1", "[All] Auto All On | Order: Raid > Weather Boss > Celestial > Raid Ticket > Island Boss > Hard Quest > Farm Island")
 		else
-			zv(f, "fp", "1", "[Full] Auto Full On | Order: Raid > Weather Boss > Island Unlock > Rod/Skill/Soul Quests > Daily > Celestial > Raid Ticket > Island Boss > Hard Quest > Farm Island")
+			zv(f, "fp", "1", "[Full] Auto Full On | Order: Raid > Weather Boss > Rod/Skill/Soul Quests > Daily > Celestial > Raid Ticket > Island Boss > Hard Quest > Farm Island")
 		end
 		if tm then ibi, ibb, ibl, ibbl = nil, nil, nil, nil end
 	end
@@ -3794,6 +3813,19 @@ local function ss(f)
 	if L.Flags.dr == true and fi and ic() ~= fi then
 		zv(f, "dry", `{fi}{f.tg or ""}`, `[DryRun] Would Go To {fi} For {f.tg or "Default"} | ib={U.sv(ibi)} lu={U.sv(lu)} rc={U.sv(rc)} da={da and U.sv(da.IslandId) or "-"} yq={yq and U.sv(yq[8]) or "-"} hq={U.sv(hqi)} nu={U.sv(nu)} tm={U.sv(tm)} nl={U.sv(nl)} | Now On {ic() ~= "" and ic() or "Sea"} | Weather/Raid Boss {bp and "Yes" or "No"}`)
 		fi = nil
+	end
+	-- (v1.28.0) Đảo muốn tới bị khóa: ghi chẩn đoán (đảo, level, level yêu cầu) rồi lùi về đảo mở cao nhất thay vì dừng Auto Fish
+	if fi and not ul(fi) then
+		local dl = pd()
+		zv(f, "il" .. fi, "1", `[Fish] Island Locked: {fi} | Level {math.floor(tonumber(dl and dl.Level) or 0)} | Need {U.il(fi) or "?"} | UnlockedIslands {dl and dl.UnlockedIslands and dl.UnlockedIslands[fi] == true and "Yes" or "No"}`)
+		local fb
+		for _, n in iz do
+			if ul(ix[n]) then fb = ix[n] end
+		end
+		if fb and fb ~= fi then
+			zv(f, "ilu" .. fi, fb, `[Fish] Island Locked, Using {fb} Instead Of {fi}`)
+			fi, f.tg = fb, nil
+		end
 	end
 	if fi and ic() ~= fi then
 		zx(`[Fish] Go To {fi} For {ibi and `Island Boss {ibb}` or lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or hqi and "Island Quest Hard" or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
@@ -3981,7 +4013,13 @@ local function ss(f)
 		zx("[Boss] Region On A Locked Island, Skipped")
 		return nil
 	end
-	if s.rr == "NoSkillEquipped" then return "Auto Fish Failed: No Skill Equipped" end
+	if s.rr == "NoSkillEquipped" then
+		if f.ag() and #sk() == 0 then
+			pcall(f.gs, "boss")
+			if #sk() > 0 then zx("[Skill] Server Said No Skill, Restored Saved Set"); return nil end
+		end
+		return "Auto Fish Failed: No Skill Equipped"
+	end
 	if s.rr == "SatchelFull" and not f.ao() then return "Auto Fish Failed: Satchel Full" end
 	if s.rr == "SessionActive" then
 		fc.FishLootConfirm:Fire()
@@ -8026,7 +8064,17 @@ function U.iq()
 	while ge.__FmQ == tk do
 		local ok, r = cx(dt)
 		if ok and r then
-			local t = {r[1] and `Next Island: {r[1]}{r[3] and " (Accepted)" or ""}` or "All Islands Unlocked"}
+			local t = {r[1] and `Next Island: {r[1]}{r[3] and " (Accepted)" or ""}` or (function()
+				local okn, txt = pcall(function()
+					local d, bi, bl = pd(), nil, nil
+					for id in md("Data", "Config", "IslandConfig") do
+						local rl = type(id) == "string" and U.il(id)
+						if rl and not ul(id) and (not bl or rl < bl) then bi, bl = id, rl end
+					end
+					return bi and `Next Island: {bi} (Needs Level {bl}, Now {math.floor(tonumber(d and d.Level) or 0)})` or nil
+				end)
+				return okn and txt or "All Islands Unlocked"
+			end)()}
 			if lb then t[1] = `<b>{t[1]}</b>` end
 			for _, v in r[2] or {} do
 				local x = `{v[1]}: {nf(v[2])} / {nf(v[3])}`
