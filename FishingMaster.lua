@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.28.1 (2026-12-09)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.28.1"
+-- Version: v1.27.0 (2026-12-09)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.27.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -40,25 +40,6 @@ do
 		if v == nil then
 			local folder = game:GetService("ReplicatedStorage"):FindFirstChild("Controllers")
 			local m = folder and folder:FindFirstChild(tostring(k))
-			if not m and folder then
-				-- (v1.28.1) Controller bị đổi tên (ví dụ EquipmentsController -> EquipmentController): thử vài tên gần giống
-				local sk0, alts = tostring(k), {}
-				local a1 = sk0:gsub("sController$", "Controller")
-				if a1 ~= sk0 then alts[#alts + 1] = a1 end
-				if not sk0:find("Controller$") then alts[#alts + 1] = sk0 .. "Controller" end
-				local a2 = sk0:gsub("Controller$", "")
-				if a2 ~= sk0 then alts[#alts + 1] = a2 end
-				for _, a in alts do
-					local mm = folder:FindFirstChild(a)
-					if mm and mm:IsA("ModuleScript") then
-						m = mm
-						local ge0 = getgenv()
-						ge0.__FmAlias = ge0.__FmAlias or {}
-						ge0.__FmAlias[sk0] = a
-						break
-					end
-				end
-			end
 			if m and m:IsA("ModuleScript") then
 				local ok, r = pcall(require, m)
 				if ok then v = r end
@@ -121,10 +102,6 @@ local function zx(t, nw)
 	g.dt = true
 	task.delay(2, wr)
 end
--- (v1.28.1) báo alias controller đã dùng (một lần, sau khi khởi động)
-task.delay(15, function()
-	for k, v in (getgenv().__FmAlias or {}) do pcall(zx, `[Compat] Controller Alias: {k} -> {v}`) end
-end)
 
 -- [Log] Cắt bớt log cũ khi file quá lớn (mỗi bản ghi là một dòng nên cắt ở đầu dòng; do...end: không tốn local cấp cao nhất)
 do
@@ -447,7 +424,6 @@ do
 		local bossSkip, bossMisc, compat = {}, {}, {}
 		local dists = {}
 		local warpDiag = {}
-		local restDiag = {}
 		local fastFailed, givingUp, safe = 0, 0, 0
 		local versions, verOrder, curVer = {}, {}, "?"
 		local startupOk, startupMiss, placeChanges, webhookFail, watchdog, trimmed = 0, {}, {}, {}, 0, 0
@@ -522,9 +498,6 @@ do
 				-- (v1.20.1) gom nguyên văn các dòng chẩn đoán warp / đặt spawn để in trong báo cáo
 				if (msg:find("[Warp]", 1, true) and (msg:find("NPC Table", 1, true) or msg:find("Before Set Spawn", 1, true) or msg:find("Region Event", 1, true) or msg:find("Near Interactives", 1, true) or msg:find("Portal Dist", 1, true))) or msg:find("Rejected Twice", 1, true) then
 					warpDiag[#warpDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 230) .. (n > 1 and " x" .. n or "")
-				end
-				if msg:find("[Rest]", 1, true) or msg:find("[Skill] No Skill", 1, true) or msg:find("Controller Alias", 1, true) or msg:find("[Fish] Island Locked", 1, true) then
-					restDiag[#restDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 230) .. (n > 1 and " x" .. n or "")
 				end
 				if msg:find("Fast Travel Failed", 1, true) then
 					fastFailed += n
@@ -671,13 +644,6 @@ do
 			add("\n## Chẩn đoán warp / đặt spawn (" .. #warpDiag .. " dòng, hiện 16 dòng cuối)")
 			for i = math.max(1, #warpDiag - 15), #warpDiag do
 				add("  " .. warpDiag[i])
-			end
-		end
-
-		if #restDiag > 0 then
-			add("\n## Máu / Năng lượng / Skill / Đảo khóa (" .. #restDiag .. " dòng, hiện 16 dòng cuối)")
-			for i = math.max(1, #restDiag - 15), #restDiag do
-				add("  " .. restDiag[i])
 			end
 		end
 
@@ -1477,22 +1443,9 @@ local function rs(id, wd)
 	return #o > 0 and o[rd:NextInteger(1, #o)] or nil
 end
 
--- (v1.27.0) Game đổi: đảo mở theo LEVEL, không còn quest mở đảo. requiredLevel lấy từ IslandConfig, không có thì ProgressionConfig.Islands.
-function U.il(id)
-	local c = md("Data", "Config", "IslandConfig")[id]
-	local rl = type(c) == "table" and c.requiredLevel or nil
-	if type(rl) ~= "number" then
-		local ok, pg = pcall(md, "Data", "Config", "ProgressionConfig")
-		local e = ok and type(pg) == "table" and type(pg.Islands) == "table" and pg.Islands[id] or nil
-		rl = type(e) == "table" and e.requiredLevel or nil
-	end
-	return type(rl) == "number" and rl or nil
-end
 local function ul(id)
 	local c, d = md("Data", "Config", "IslandConfig")[id], pd()
-	if c and c.defaultUnlocked == true or d and d.UnlockedIslands and d.UnlockedIslands[id] == true then return true end
-	local rl = U.il(id)
-	return rl ~= nil and d ~= nil and (tonumber(d.Level) or 0) >= rl
+	return c and c.defaultUnlocked == true or d and d.UnlockedIslands and d.UnlockedIslands[id] == true or false
 end
 
 local function rg(id)
@@ -3154,6 +3107,154 @@ function U.ug(f, q, ac)
 end
 
 -- (v1.24.0) Auto Full: một nút cày từ người mới tới endgame. Dùng lại các chế độ sẵn có, tự chọn quest tiếp theo, tự bỏ qua quest bị kẹt.
+-- (v1.27.0) Cầu dao tính năng: một tính năng lỗi (exception) liên tiếp 3 lần thì tắt 30 phút (hoặc tới khi game cập nhật = PlaceVersion đổi),
+-- ghi [Breaker] và báo webhook MỘT lần; các tính năng khác vẫn chạy. Job thủ công (Auto Roll...) không bị chặn.
+U.cbs = {}
+function U.cbo(name)
+	local c = U.cbs[name]
+	if not c or not c.off then return false end
+	local upd = c.pv ~= game.PlaceVersion
+	if upd or os.clock() >= c.off then
+		zx(`[Breaker] {name} Back On ({upd and "Game Updated" or "30 Min Passed"}), Retrying`)
+		c.off, c.n = nil, 0
+		return false
+	end
+	return true
+end
+
+function U.cbk(name)
+	local c = U.cbs[name]
+	if c and not c.off then c.n = 0 end
+end
+
+function U.cbf(name, why, force)
+	local c = U.cbs[name]
+	if not c then
+		c = {n = 0, trips = 0}
+		U.cbs[name] = c
+	end
+	c.n += 1
+	c.why = tostring(why):sub(1, 200)
+	if (force or c.n >= 3) and not c.off then
+		c.off, c.pv, c.trips = os.clock() + 1800, game.PlaceVersion, c.trips + 1
+		zx(`[Breaker] {name} Off 30 Min After {c.n} Failure(s): {c.why}`)
+		pcall(function()
+			local H = getgenv().__FmHook
+			if H then H.send("Error", `Feature Disabled: {name}`, `{name} failed and is off for 30 minutes (or until the game updates). Other features keep running.\n{c.why}`, 15105570, false, `cb{name}`, 1800) end
+		end)
+	end
+end
+
+-- Gọi hàm có bảo vệ: exception được tính cho tính năng `name`; tính năng đang tắt thì bỏ qua (trả nil).
+function U.sf(name, fn, ...)
+	if U.cbo(name) then return nil end
+	local r = table.pack(pcall(fn, ...))
+	if not r[1] then
+		U.cbf(name, r[2])
+		return nil
+	end
+	U.cbk(name)
+	return table.unpack(r, 2, r.n)
+end
+
+-- (v1.27.0) Kiểm tra các TRƯỜNG dữ liệu script thật sự đọc (ngoài việc module/controller có tồn tại). fatal = true thì tắt tính năng đó 30 phút ngay từ đầu.
+function U.fk()
+	local out, n = {}, 0
+	local d = pd()
+	local function cfg(nm) return md("Data", "Config", nm) end
+	local function chk(feat, label, fatal, fn)
+		n += 1
+		local ok, r, why = pcall(fn)
+		if not ok then r, why = false, tostring(r):sub(1, 80) end
+		if not r then
+			table.insert(out, `{label}{why and why ~= "" and ` [{why}]` or ""}{fatal and " (Feature Off)" or ""}`)
+			if fatal then U.cbf(feat, `Startup Field Check: {label}`, true) end
+		end
+	end
+	chk("Auto Roll", "CrateConfig.GetCrate().Currency", false, function()
+		local c = cfg("CrateConfig").GetCrate("crate_ocean_chest")
+		return type(c) == "table" and c.Currency ~= nil
+	end)
+	chk("Weather Boss", "Catalog.Boss.Pools[*][1].id", true, function()
+		local b = md("Data", "Catalog", "Boss")
+		if type(b.Pools) ~= "table" then return false, "missing" end
+		for _, v in b.Pools do
+			if type(v) ~= "table" or type(v[1]) ~= "table" or type(v[1].id) ~= "string" then return false, "entry" end
+		end
+		return true
+	end)
+	chk("Island Boss", "Catalog.Boss.IslandPools[*].id", true, function()
+		local b = md("Data", "Catalog", "Boss")
+		if type(b.IslandPools) ~= "table" then return false, "missing" end
+		for _, e in b.IslandPools do
+			for _, x in type(e) == "table" and (e.id and {e} or e) or {} do
+				if type(x) ~= "table" or type(x.id) ~= "string" then return false, "entry" end
+			end
+		end
+		return true
+	end)
+	chk("Island Quest", "QuestConfig island_quests npcIsland/npcId", true, function()
+		local c2 = 0
+		for id, c in cfg("QuestConfig").Data do
+			if type(c) == "table" and c.questType == "island_quests" then
+				c2 += 1
+				if type(c.npcIsland) ~= "string" or type(c.npcId) ~= "string" then return false, tostring(id) end
+			end
+		end
+		return c2 > 0, c2 == 0 and "none found" or nil
+	end)
+	chk("Quest", "QuestConfig has rod/skill/soul quest ids", false, function()
+		local dd, miss = cfg("QuestConfig").Data, {}
+		for _, q in qt do
+			if not q[10] and not dd[q[1]] then table.insert(miss, q[1]) end
+		end
+		for _, q in qg do
+			if not dd[q[1]] then table.insert(miss, q[1]) end
+		end
+		return #miss == 0, table.concat(miss, ","):sub(1, 80)
+	end)
+	chk("Quest", "QuestConfig requiredLevel (number)", false, function()
+		local c2 = 0
+		for _, c in cfg("QuestConfig").Data do
+			if type(c) == "table" and type(c.requiredLevel) == "number" then c2 += 1 end
+		end
+		return c2 > 0
+	end)
+	chk("Buy Rod", "RodShopConfig price/islandId", true, function()
+		local shop, bad = cfg("RodShopConfig"), {}
+		for _, id in ri do
+			local c = shop[id]
+			if type(c) ~= "table" or type(c.price) ~= "number" or type(c.islandId) ~= "string" then table.insert(bad, id) end
+		end
+		return #bad == 0, table.concat(bad, ","):sub(1, 80)
+	end)
+	chk("Buy Rod", "ProgressionConfig.Rods luck/requiredLevel", true, function()
+		local rods, bad = cfg("ProgressionConfig").Rods, {}
+		if type(rods) ~= "table" then return false, "Rods missing" end
+		for _, id in ri do
+			local c = rods[id]
+			if type(c) ~= "table" or type(c.luck) ~= "number" or type(c.requiredLevel) ~= "number" then table.insert(bad, id) end
+		end
+		return #bad == 0, table.concat(bad, ","):sub(1, 80)
+	end)
+	chk("Full", "PlayerConfig.Level.MaxLevel", false, function() return type((cfg("PlayerConfig").Level or {}).MaxLevel) == "number" end)
+	chk("Full", "Player data Level/Coin/Gem/Rods/Quest/Inventory", false, function()
+		for _, k in {"Level", "Coin", "Gem"} do
+			if type(d[k]) ~= "number" then return false, k end
+		end
+		for _, k in {"Rods", "Quest", "Inventory"} do
+			if type(d[k]) ~= "table" then return false, k end
+		end
+		return true
+	end)
+	chk("Quest", "QuestController.Accept", false, function() return type(rv.QuestController.Accept) == "function" end)
+	chk("Auto Roll", "CrateGachaController.OpenPacket", false, function() return rv.CrateGachaController.OpenPacket ~= nil end)
+	chk("Gear", "EquipmentsController.EquipMoveset", false, function() return rv.EquipmentsController.EquipMoveset ~= nil end)
+	chk("Auto Sell", "SellController.SellAll", false, function() return type(rv.SellController.SellAll) == "function" end)
+	chk("Rest", "FishingController.IsReeling", false, function() return type(rv.FishingController.IsReeling) == "function" end)
+	return out, n
+end
+
 U.fys = {}
 for _, q in qg do table.insert(U.fys, q[4]) end
 
@@ -3263,34 +3364,8 @@ function U.fv()
 end
 
 -- Nghỉ khi HP hoặc Energy < 20%: đứng im tới khi cả hai >= 90%.
-function U.fa()
-	local c, _, h = lc()
-	local o = {}
-	for _, x in {{"Char", c}, {"Player", lp}, {"Hum", h}} do
-		local ob = x[2]
-		if ob then
-			for k, v in ob:GetAttributes() do
-				local n = tostring(k):lower()
-				if type(v) == "number" and (n:find("health") or n:find("hp") or n:find("energy") or n:find("stamina") or n:find("vital")) then
-					o[#o + 1] = `{x[1]}.{k}={math.floor(v * 100) / 100}`
-				end
-			end
-		end
-	end
-	local d = pd()
-	for k, v in d or {} do
-		local n = tostring(k):lower()
-		if n:find("health") or n:find("hp") or n:find("energy") or n:find("vital") or n:find("stamina") then
-			o[#o + 1] = `Data.{k}={type(v) == "number" and v or type(v)}`
-		end
-	end
-	zx(`[Rest] Vitals Attrs: {#o > 0 and table.concat(o, ", ", 1, math.min(#o, 20)) or "None"} | Humanoid {h and `{math.floor(h.Health)}/{math.floor(h.MaxHealth)}` or "?"}`)
-end
-
 function U.fl(f)
 	local hp, en = U.fv()
-	if not f.fvd then f.fvd = true; pcall(U.fa) end
-	zv(f, "fvs", `{hp and math.floor(hp * 10) or "?"}/{en and math.floor(en * 10) or "?"}`, `[Rest] Vitals HP {hp and math.floor(hp * 100) or "?"}% Energy {en and math.floor(en * 100) or "?"}%`)
 	if not en then zv(f, "fve", "1", "[Rest] Energy Source Not Found, Using HP Only") end
 	local low = (hp and hp < 0.2) or (en and en < 0.2)
 	local ok = (not hp or hp >= 0.9) and (not en or en >= 0.9)
@@ -3608,25 +3683,28 @@ end
 
 local function ss(f)
 	local s, fc = f.s, rv.FishingController
-	if f.ag() then
+	if f.ag() and not U.cbo("Gear") then
 		local gq, gz = pcall(f.lo)
-		if not gq then
+		if gq then
+			U.cbk("Gear")
+		else
 			zx(`[Gear] Error: {gz}`)
 			f.lx = os.clock() + 60
+			U.cbf("Gear", gz)
 		end
 	end
 	local ks = sk()
-	if #ks == 0 and f.ag() then
-		-- (v1.28.0) Không còn skill: thử gắn lại bộ skill đã lưu ("Save Current Skills As Boss Set") trước khi dừng
-		pcall(f.gs, "boss")
-		ks = sk()
-		zv(f, "nse", tostring(#ks), `[Skill] No Skill Equipped, Restore Saved Set: {#ks > 0 and "OK" or "Failed (Save A Set First)"}`)
-	end
 	if #ks == 0 then return "Auto Fish Failed: No Skill Equipped" end
 	local rz, rze = nil, nil
-	if f.tk() then
+	if f.tk() and not U.cbo("Raid") then
 		local g3, a3, b3 = pcall(f.rz)
-		if g3 then rz, rze = a3, b3 else rze = `Raid Error: {a3}` end
+		if g3 then
+			rz, rze = a3, b3
+			U.cbk("Raid")
+		else
+			rze = `Raid Error: {a3}`
+			U.cbf("Raid", a3)
+		end
 	else
 		f.ir = false
 	end
@@ -3638,16 +3716,17 @@ local function ss(f)
 	local ev = rv.EventController and rv.EventController._active_events
 	local lv = f.au() and not rz and type(ev) == "table" and ev.weather_rainbow_rain
 	if lv then
-		local u, ue = lq(f)
+		local u, ue = U.sf("Lotus Unlock", lq, f)
 		if u or ue then return nil, ue end
 	end
 	local bp, be = typeof(rz) == "Vector3" and rz or nil, nil
-	if not bp and (f.ab() or f.rn()) then bp, be = U.bo(f) end
+	if not bp and (f.ab() or f.rn()) then bp, be = U.sf("Weather Boss", U.bo, f) end
 	f.bu = bp ~= nil
 	if f.ag() then
 		local gm = bp and "boss" or "farm"
-		if gm == "farm" or f.sm ~= "boss" then
+		if (gm == "farm" or f.sm ~= "boss") and not U.cbo("Skill Set") then
 			local okg, eg = pcall(f.gs, gm)
+			if okg then U.cbk("Skill Set") else U.cbf("Skill Set", eg) end
 			if not okg then
 				zv(f, "gse", tostring(eg), `[Skill] Error: {eg}`)
 				f.sx = os.clock() + 120
@@ -3682,9 +3761,10 @@ local function ss(f)
 	-- Island Boss (v1.9.1): tính sớm và ưu tiên trên quest/daily/Newest Island/Farm Island; chỉ nhường boss thời tiết và Raid.
 	local ibi, ibb, ibl, ibbl
 	if bp and f.ib() then zv(f, "ibp", "1", "[IslandBoss] Waiting: Weather Boss Or Raid Has Priority") end
-	if not bp and f.ib() then
+	if not bp and f.ib() and not U.cbo("Island Boss") then
 		local G = getgenv and getgenv() or _G
 		local okb, i1, i2, i3 = pcall(f.bi)
+		if okb then U.cbk("Island Boss") else U.cbf("Island Boss", i1) end
 		if okb then
 			-- (v1.16.0) Island Boss Priority = "After Quests": chỉ chọn boss đảo khi không có quest/daily/đảo mới nào cần đi (xem trước dòng `local fi`)
 			if i1 and (L.Flags.ip == "After Quests" or f.fp()) and not f.am() then ibl, ibbl = i1, i2 elseif i1 then ibi, ibb = i1, i2 end
@@ -3715,9 +3795,9 @@ local function ss(f)
 		local _, mi, _, nd = f.tq()
 		tm = nd and mi
 	end
-	if not bp and L.Flags.fv ~= false and U.fl(f) then
+	if f.fp() and not bp and L.Flags.fv ~= false and U.sf("Rest", U.fl, f) then
 		local dl = os.clock() + 120
-		repeat task.wait(1) until not U.fl(f) or os.clock() > dl or f.st ~= "Running"
+		repeat task.wait(1) until not U.sf("Rest", U.fl, f) or os.clock() > dl or f.st ~= "Running"
 		if f.st ~= "Running" then return nil end
 		if f.fvr then
 			f.fvr = false
@@ -3728,33 +3808,33 @@ local function ss(f)
 		if f.am() then
 			zv(f, "am", "1", "[All] Auto All On | Order: Raid > Weather Boss > Celestial > Raid Ticket > Island Boss > Hard Quest > Farm Island")
 		else
-			zv(f, "fp", "1", "[Full] Auto Full On | Order: Raid > Weather Boss > Rod/Skill/Soul Quests > Daily > Celestial > Raid Ticket > Island Boss > Hard Quest > Farm Island")
+			zv(f, "fp", "1", "[Full] Auto Full On | Order: Raid > Weather Boss > Island Unlock > Rod/Skill/Soul Quests > Daily > Celestial > Raid Ticket > Island Boss > Hard Quest > Farm Island")
 		end
 		if tm then ibi, ibb, ibl, ibbl = nil, nil, nil, nil end
 	end
 	if f.fp() and not bp then
-		U.fw(f)
-		if L.Flags.fr ~= false then pcall(U.fr, f) end
+		U.sf("Full Quest Skip", U.fw, f)
+		if L.Flags.fr ~= false then U.sf("Buy Rod", U.fr, f) end
 	end
 	if not bp and (not ibi or f.fa()) then
 		if f.au() and not lv then
-			local u, ue = lq(f)
+			local u, ue = U.sf("Lotus Unlock", lq, f)
 			if u or ue then return nil, ue end
 		end
-		for _, q in {f.au() and qn(f) or false, f.qa() and qp(f) or false, f.ya() and qy(f) or false} do
-			local u, ue = U.uq(f, q or nil)
+		for _, q in {f.au() and U.sf("Quest Pick Island", qn, f) or false, f.qa() and U.sf("Quest Pick Rod", qp, f) or false, f.ya() and U.sf("Quest Pick Soul", qy, f) or false} do
+			local u, ue = U.sf(`Quest {q and q[1] or "None"}`, U.uq, f, q or nil)
 			if u or ue then return nil, ue end
 		end
 		if f.dq() then
-			local u, ue = U.dy(f)
+			local u, ue = U.sf("Daily Quest", U.dy, f)
 			if u or ue then return nil, ue end
 		end
 		if f.rn() then
-			local u, ue = f.ru()
+			local u, ue = U.sf("Celestial", f.ru)
 			if u or ue then return nil, ue end
 		end
 		if f.tk() then
-			local u, ue = f.rk()
+			local u, ue = U.sf("Raid Ticket", f.rk)
 			if u or ue then return nil, ue end
 		end
 	end
@@ -3768,8 +3848,9 @@ local function ss(f)
 			f.hqa = nil
 		end
 	end
-	if not bp and not ibi and f.hqf() then
+	if not bp and not ibi and f.hqf() and not U.cbo("Island Quest") then
 		local okh, qid, isl, npc, act = pcall(f.hs)
+		if okh then U.cbk("Island Quest") else U.cbf("Island Quest", qid) end
 		if not okh then
 			zv(f, "hqe", tostring(qid), `[HardQuest] Error: {qid}`)
 		elseif qid then
@@ -3873,19 +3954,6 @@ local function ss(f)
 	if L.Flags.dr == true and fi and ic() ~= fi then
 		zv(f, "dry", `{fi}{f.tg or ""}`, `[DryRun] Would Go To {fi} For {f.tg or "Default"} | ib={U.sv(ibi)} lu={U.sv(lu)} rc={U.sv(rc)} da={da and U.sv(da.IslandId) or "-"} yq={yq and U.sv(yq[8]) or "-"} hq={U.sv(hqi)} nu={U.sv(nu)} tm={U.sv(tm)} nl={U.sv(nl)} | Now On {ic() ~= "" and ic() or "Sea"} | Weather/Raid Boss {bp and "Yes" or "No"}`)
 		fi = nil
-	end
-	-- (v1.28.0) Đảo muốn tới bị khóa: ghi chẩn đoán (đảo, level, level yêu cầu) rồi lùi về đảo mở cao nhất thay vì dừng Auto Fish
-	if fi and not ul(fi) then
-		local dl = pd()
-		zv(f, "il" .. fi, "1", `[Fish] Island Locked: {fi} | Level {math.floor(tonumber(dl and dl.Level) or 0)} | Need {U.il(fi) or "?"} | UnlockedIslands {dl and dl.UnlockedIslands and dl.UnlockedIslands[fi] == true and "Yes" or "No"}`)
-		local fb
-		for _, n in iz do
-			if ul(ix[n]) then fb = ix[n] end
-		end
-		if fb and fb ~= fi then
-			zv(f, "ilu" .. fi, fb, `[Fish] Island Locked, Using {fb} Instead Of {fi}`)
-			fi, f.tg = fb, nil
-		end
 	end
 	if fi and ic() ~= fi then
 		zx(`[Fish] Go To {fi} For {ibi and `Island Boss {ibb}` or lu and "Lotus Magma Essence" or rc and `Rod Quest {rq[1]}` or da and da.Template ~= "" and da.IslandId ~= "" and `Daily {da.Template}` or yq and yq[8] and `Soul {yq[1]}` or hqi and "Island Quest Hard" or nu and "Unlock Island" or tm and "Raid Ticket Fish" or nl and "Newest Island" or "Farm Island"} | From {ic() ~= "" and ic() or "Sea"}{ul(fi) and "" or " | Locked"}`)
@@ -4073,13 +4141,7 @@ local function ss(f)
 		zx("[Boss] Region On A Locked Island, Skipped")
 		return nil
 	end
-	if s.rr == "NoSkillEquipped" then
-		if f.ag() and #sk() == 0 then
-			pcall(f.gs, "boss")
-			if #sk() > 0 then zx("[Skill] Server Said No Skill, Restored Saved Set"); return nil end
-		end
-		return "Auto Fish Failed: No Skill Equipped"
-	end
+	if s.rr == "NoSkillEquipped" then return "Auto Fish Failed: No Skill Equipped" end
 	if s.rr == "SatchelFull" and not f.ao() then return "Auto Fish Failed: Satchel Full" end
 	if s.rr == "SessionActive" then
 		fc.FishLootConfirm:Fire()
@@ -6185,9 +6247,24 @@ function U.gl(j)
 		end
 		local ag, ut = L.Flags.gk == "Aura" and md("Data", "Config", "AuraGachaConfig").Pull, L.Flags.gk == "Unit" and rv.UnitGachaController
 		local nm = cc and cc.DisplayName or ag and "Aura" or ut and "Unit" or "Skill Master"
+		-- (v1.26.1) Game đổi giá quay theo level, CrateConfig không còn bảng Prices (gây lỗi "attempt to index nil with number").
+		-- Giá lấy từ bảng cũ nếu còn, không thì từ số tiền thực tế bị trừ ở lần quay trước; chưa biết thì cứ thử, server từ chối thì nghỉ 10 giây.
+		local function cp()
+			if type(cc.Prices) == "table" and cc.Prices[k] then return cc.Prices[k] end
+			if type(cc.Prices) ~= "table" and not j.pnl then
+				j.pnl = true
+				zx("[Roll] Crate Price Table Missing (Game Changed Pricing), Learning Price From First Roll")
+			end
+			return (j.cp or {})[`{cr}{k}`]
+		end
 		local function ca()
 			local d = pd()
-			if cc then return (((d.CrateGacha or {}).Credits or {})[cr] or 0) >= k or ((cc.Currency == "Coin" and d.Coin or d.Gem) or 0) >= (cc.Prices[k] or math.huge) end
+			if cc then
+				if (((d.CrateGacha or {}).Credits or {})[cr] or 0) >= k then return true end
+				local pr = cp()
+				if not pr then return os.clock() >= (j.ins or 0) end
+				return ((cc.Currency == "Coin" and d.Coin or d.Gem) or 0) >= pr
+			end
 			if ag then return ((d.AuraGacha or {}).Credits or 0) >= k or (d.Gem or 0) >= math.ceil(ag.CostGem * k * (ag.BulkDiscount[k] or 1)) end
 			local q = (ut or sc).GetQuote:Fire(k)
 			if type(q) ~= "table" or not q.ok then return nil, type(q) == "table" and q.reason or "No Quote" end
@@ -6200,7 +6277,9 @@ function U.gl(j)
 			local d = pd()
 			if cc then
 				if (((d.CrateGacha or {}).Credits or {})[cr] or 0) >= k then return false end
-				return ((cc.Currency == "Coin" and d.Coin or d.Gem) or 0) - (cc.Prices[k] or 0) < rsv
+				local pr = cp()
+				if not pr then return false end
+				return ((cc.Currency == "Coin" and d.Coin or d.Gem) or 0) - pr < rsv
 			end
 			if ag then
 				if ((d.AuraGacha or {}).Credits or 0) >= k then return false end
@@ -6229,6 +6308,7 @@ function U.gl(j)
 			if mx > 0 and (j.n or 0) >= mx then break end
 			if mx > 0 and mx - (j.n or 0) < k then break end
 			if rs() then break end
+			if cc and (((pd().CrateGacha or {}).Credits or {})[cr] or 0) < k then j.c0 = (cc.Currency == "Coin" and pd().Coin or pd().Gem) or 0 else j.c0 = nil end
 			local rc = ut or not (cc or ag) and sc
 			if rc then rc._requestId = (tonumber(rc._requestId) or 0) + 1 end
 			r = cc and rv.CrateGachaController.OpenPacket:Fire(cr, k) or ag and rv.AuraGachaController.Pull:Fire(k) or ut and ut.Pull:Fire(k, ut._requestId) or not (cc or ag or ut) and sc.Pull:Fire("Coin", k, sc._requestId)
@@ -6262,6 +6342,18 @@ function U.gl(j)
 				return
 			end
 			task.wait(1)
+			if cc and j.c0 then
+				local sp2 = j.c0 - ((cc.Currency == "Coin" and pd().Coin or pd().Gem) or 0)
+				if sp2 > 0 then
+					j.cp = j.cp or {}
+					j.cp[`{cr}{k}`] = sp2
+					if j.cpl ~= sp2 then
+						j.cpl = sp2
+						zx(`[Roll] Measured Price {nm} x{k} = {sp2}`)
+					end
+				end
+				j.c0 = nil
+			end
 			if not ca() then break end
 		end
 		j.bz = false
@@ -6276,6 +6368,7 @@ function U.gl(j)
 			j.why = `Auto Roll Failed: {r.reason}`
 			return
 		end
+		if cc and not r.ok then j.ins = os.clock() + 10 end
 		task.wait(1)
 	end
 end
@@ -6556,9 +6649,7 @@ local function ru(j, id, il)
 	if r == nil then return nil, "No Response" end
 	if r ~= true then return nil, "Purchase Refused" end
 	j.by = true
-	local eqc = rv.EquipmentsController
-	if not eqc then return nil, "No EquipmentsController" end
-	if eqc.EquipmentEquip:Fire("rod", id) ~= true then return nil, "Equip Refused" end
+	if rv.EquipmentsController.EquipmentEquip:Fire("rod", id) ~= true then return nil, "Equip Refused" end
 	local dl = os.clock() + 5
 	repeat task.wait(0.1) until pd().RodEquip == id or os.clock() > dl
 	if pd().RodEquip ~= id then return nil, "Equip Timeout" end
@@ -6611,6 +6702,9 @@ function U.rh()
 	local ok, e = cx(U.rj, j)
 	if not ok then j.why = `Auto Buy Rod Failed: {e}` end
 	j.dn = true
+	if j.why then
+		if tostring(j.why):lower():find("fail") then U.cbf("Buy Rod", j.why) else U.cbk("Buy Rod") end
+	end
 	if ge.__FmR ~= j or not j.why then return end
 	gw:Notify({Title = "Rod Merchant", Text = j.why})
 	rk:Set(false)
@@ -6734,7 +6828,7 @@ do
 	end})
 
 	gt:Toggle({Name = "Full: Auto Buy Rods", Default = true, Flag = "fr"})
-	gt:Toggle({Name = "Rest When HP/Energy Low", Default = true, Flag = "fv"})
+	gt:Toggle({Name = "Full: Rest When HP/Energy Low", Default = true, Flag = "fv"})
 
 	gt:Section({Name = "Quest"})
 	qq.au = gt:Toggle({Name = "Auto Newest Island", Flag = "au", Callback = qo("au")})
@@ -7089,7 +7183,7 @@ local function zp()
 	return true
 end
 
-U.lgd = {["Rest When HP/Energy Low"] = "Nghỉ Khi Máu/Năng Lượng Thấp", ["Full: Auto Buy Rods"] = "Full: Tự Mua Rod", ["Auto Full (Newbie To Endgame)"] = "Tự Động Full (Người Mới Tới Endgame)", ["Hidden: Lift To Sky While Reeling"] = "Hidden: Nâng Lên Trời Khi Kéo Cá", ["Boss Skill Set"] = "Bộ Skill Đánh Boss", ["Save Current Skills As Boss Set"] = "Lưu Skill Hiện Tại Làm Bộ Đánh Boss", ["Clear Boss Skill Set"] = "Xóa Bộ Skill Đánh Boss", ["Farm Skill Rotation"] = "Xoay Chiêu Khi Farm Cá", ["Rotation Interval (Min)"] = "Chu Kỳ Xoay Chiêu (Phút)", ["Auto All (One Button)"] = "Tự Động Tất Cả (1 Nút)", ["All In One"] = "Tất Cả Trong Một", ["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+U.lgd = {["Full: Rest When HP/Energy Low"] = "Full: Nghỉ Khi Máu/Năng Lượng Thấp", ["Full: Auto Buy Rods"] = "Full: Tự Mua Rod", ["Auto Full (Newbie To Endgame)"] = "Tự Động Full (Người Mới Tới Endgame)", ["Hidden: Lift To Sky While Reeling"] = "Hidden: Nâng Lên Trời Khi Kéo Cá", ["Boss Skill Set"] = "Bộ Skill Đánh Boss", ["Save Current Skills As Boss Set"] = "Lưu Skill Hiện Tại Làm Bộ Đánh Boss", ["Clear Boss Skill Set"] = "Xóa Bộ Skill Đánh Boss", ["Farm Skill Rotation"] = "Xoay Chiêu Khi Farm Cá", ["Rotation Interval (Min)"] = "Chu Kỳ Xoay Chiêu (Phút)", ["Auto All (One Button)"] = "Tự Động Tất Cả (1 Nút)", ["All In One"] = "Tất Cả Trong Một", ["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
@@ -7487,6 +7581,22 @@ do
 		local H = getgenv().__FmHook
 		if H and #miss > 0 and old ~= (sig:gsub("%s", "")) then
 			H.send("Game Update", "Game Update Suspected", `Startup check: {#miss} missing.\n{sig:sub(1, 900)}`, 15105570, true, "sc", 3600)
+		end
+		-- (v1.27.0) kiểm tra trường dữ liệu script thật sự đọc
+		local okf, fl, nprobe = pcall(U.fk)
+		if not okf then
+			zx(`[Compat] Field Check Error: {fl}`)
+		elseif #fl == 0 then
+			zx(`[Compat] Field Check: OK | {nprobe} Probes`)
+		else
+			local fs = table.concat(fl, " ; ")
+			zx(`[Compat] Field Check: Failed {#fl}/{nprobe} | {fs}`)
+			local pf2 = "Ukoric/Configs/FishingMaster/FieldSig.txt"
+			local ok2, old2 = pcall(readfile, pf2)
+			pcall(writefile, pf2, fs)
+			if H and (not ok2 or old2 ~= fs) then
+				H.send("Game Update", "Game Data Changed", `Field check: {#fl} of {nprobe} failed.\n{fs:sub(1, 900)}`, 15105570, true, "fc", 3600)
+			end
 		end
 	end)
 end
@@ -8126,17 +8236,7 @@ function U.iq()
 	while ge.__FmQ == tk do
 		local ok, r = cx(dt)
 		if ok and r then
-			local t = {r[1] and `Next Island: {r[1]}{r[3] and " (Accepted)" or ""}` or (function()
-				local okn, txt = pcall(function()
-					local d, bi, bl = pd(), nil, nil
-					for id in md("Data", "Config", "IslandConfig") do
-						local rl = type(id) == "string" and U.il(id)
-						if rl and not ul(id) and (not bl or rl < bl) then bi, bl = id, rl end
-					end
-					return bi and `Next Island: {bi} (Needs Level {bl}, Now {math.floor(tonumber(d and d.Level) or 0)})` or nil
-				end)
-				return okn and txt or "All Islands Unlocked"
-			end)()}
+			local t = {r[1] and `Next Island: {r[1]}{r[3] and " (Accepted)" or ""}` or "All Islands Unlocked"}
 			if lb then t[1] = `<b>{t[1]}</b>` end
 			for _, v in r[2] or {} do
 				local x = `{v[1]}: {nf(v[2])} / {nf(v[3])}`
