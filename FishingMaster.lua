@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.30.0 (2026-12-11)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.30.0"
+-- Version: v1.30.1 (2026-12-11)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.30.1"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -2618,6 +2618,13 @@ function U.bo(f)
 			local fx = y:IsA("BasePart") and y:FindFirstChild("BossSpawnerFX")
 			if fx and fx:GetAttribute("BossSpawnerFXActive") == true then x = y end
 		end
+		-- thấy boss đang hoạt động rồi sau đó không còn (và đã tải được vùng boss) = boss đã chết: đóng cửa sổ Rainbow để làm việc khác
+		if x then
+			f.rba = true
+		elseif f.rba and sb and nw - (f.s.rt or -1e9) < cf.lifetimeSeconds then
+			f.rba, f.s.rt = nil, nil
+			zx("[Rainbow] Boss Gone Before Lifetime End, Back To Other Tasks")
+		end
 		local sc = (pd().SuperBoss or {})[cf.id] or {}
 		if x and (rv.sbFull(sc, cf, nw, "Join") or (rv.bossFull(cf.fishId) and L.Flags.rbm ~= "Fight Anyway")) then
 			zv(f, "bs", "rnone", "[Rainbow] Skip: No Attempts Left Today")
@@ -3762,7 +3769,7 @@ local function ss(f)
 	local ks = sk()
 	if #ks == 0 then return "Auto Fish Failed: No Skill Equipped" end
 	local rz, rze = nil, nil
-	if f.tk() and not U.cbo("Raid") then
+	if f.tk() and not U.cbo("Raid") and (f.ir or not (f.fa() and f.rn() and f.rbw())) then
 		local g3, a3, b3 = pcall(f.rz)
 		if g3 then
 			rz, rze = a3, b3
@@ -3863,7 +3870,10 @@ local function ss(f)
 	end
 	-- (v1.30.0) Thứ tự Auto All/Full: Raid (vé) > Rainbow (cá công thức mồi) > Boss đảo > Quest đảo. Đảo cần câu cho vé Raid / mồi Rainbow phải đứng TRƯỚC boss đảo và quest đảo (trước đây quest đảo luôn thắng nên không bao giờ đi làm vé Raid).
 	local rbi
-	if not bp and f.fa() and f.rn() then
+	local rbw = not bp and f.fa() and f.rn() and f.rbw()
+	if rbw then
+		zv(f, "rbw", tostring(f.s.rt), "[Rainbow] Boss Window Active: Raid Join, Ticket, Craft And Quests Paused Until Boss Done")
+	elseif not bp and f.fa() and f.rn() then
 		U.sf("Rainbow Keep", U.rbk, f)
 		rbi = f.rbi
 	end
@@ -3888,7 +3898,7 @@ local function ss(f)
 		U.sf("Full Quest Skip", U.fw, f)
 		if L.Flags.fr ~= false then U.sf("Buy Rod", U.fr, f) end
 	end
-	if not bp and (not ibi or f.fa()) then
+	if not bp and not rbw and (not ibi or f.fa()) then
 		if f.au() and not lv then
 			local u, ue = U.sf("Lotus Unlock", lq, f)
 			if u or ue then return nil, ue end
@@ -3920,7 +3930,7 @@ local function ss(f)
 			f.hqa = nil
 		end
 	end
-	if not bp and not ibi and f.hqf() and not U.cbo("Island Quest") and not (f.fa() and (tm or rbi)) then
+	if not bp and not ibi and f.hqf() and not U.cbo("Island Quest") and not rbw and not (f.fa() and (tm or rbi)) then
 		local okh, qid, isl, npc, act = pcall(f.hs)
 		if okh then U.cbk("Island Quest") else U.cbf("Island Quest", qid) end
 		if not okh then
@@ -4026,7 +4036,7 @@ local function ss(f)
 		end
 		nwf = (pd().Level or 0) < (((md("Data", "Config", "PlayerConfig") or {}).Level or {}).MaxLevel or 1000)
 	end
-	local fi = not bp and (ibi or lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or (f.fa() and (tm or rbi) or nil) or hqi or nu or tm or nl or (nwf and nw0 or nil) or f.fi() or nw0)
+	local fi = not bp and ((rbw and "island_lotus" or nil) or ibi or lu or rc or da and da.Template ~= "" and da.IslandId ~= "" and da.IslandId or yq and yq[8] or (f.fa() and (tm or rbi) or nil) or hqi or nu or tm or nl or (nwf and nw0 or nil) or f.fi() or nw0)
 	f.tg = not bp and (ibi and "ib" or (lu or rc) and (L.Flags.ka == true and "ka" or "qa") or (yq and yq[8]) and "ya" or hqi and "hq") or nil
 	-- (v1.19.0) Dry Run: chỉ ghi quyết định chọn đảo cùng các ứng viên, không đổi đảo (không chặn các việc khác như nhận quest/bán)
 	if L.Flags.dr == true and fi and ic() ~= fi then
@@ -5894,12 +5904,20 @@ local function fs()
 		return q0
 	end
 	function f.ag() return L.Flags.ag == true end
+	-- (v1.30.1) Rainbow đang sống (đã triệu hồi hoặc nghe tín hiệu xuất hiện, chưa hết thời gian sống, chưa biết là đã chết): ưu tiên đánh boss,
+	-- không vào Raid mới, không đi đổi vé/chế mồi/quest (tránh qua lại Rainbow <-> Raid mà không đánh được boss nào).
+	function f.rbw()
+		if (f.s.rt or 0) <= 0 then return false end
+		local cf = md("Data", "Config", "SuperBossConfig").Bosses.celestial_rainbow
+		return workspace:GetServerTimeNow() - f.s.rt < cf.lifetimeSeconds
+	end
 	function f.ru()
 		local d, cf = pd(), md("Data", "Config", "SuperBossConfig").Bosses.celestial_rainbow
 		if not ul("island_lotus") then return qw(f, "rl", "Rainbow Boss Waiting: Lotus Island Locked", "Rainbow Boss") end
 		if os.clock() < (f.rx or 0) then return nil end
 		local sc, nw = (d.SuperBoss or {})[cf.id] or {}, workspace:GetServerTimeNow()
 		if rv.sbFull(sc, cf, nw, "Join") then return nil end
+		if nw - (f.s.rt or -1e9) < cf.lifetimeSeconds then return nil end -- boss vừa triệu hồi còn sống: ở lại đánh, không đi chế mồi khác
 		f.rbi = nil
 		-- (v1.30.0) Rainbow At 3/3: \"Craft Bait Only\" (mặc định) khi đã đủ 3/3 thì chỉ chế mồi; \"Fight Anyway\" vẫn chế, triệu hồi và đánh tiếp
 		local hoard = rv.bossFull(cf.fishId) and L.Flags.rbm ~= "Fight Anyway" -- đã đủ 3/3 hôm nay
