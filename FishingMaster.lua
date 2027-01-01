@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.45.4 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.45.4"
+-- Version: v1.46.0 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.46.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7020,6 +7020,8 @@ tz:Section({Name = "Raid (Today)"})
 fql.rt = `Rq{game:GetService("HttpService"):GenerateGUID(false)}`
 fql.r = tz:Label({Text = fql.rt})
 -- (v1.40.0) Hiện pity gacha đọc từ PlayerData (Aura/Skill/Crate đều có bảng Pity)
+tz:Section({Name = "Bag Value"})
+fql.bag = tz:Label({Text = "Loading..."})
 tz:Section({Name = "Gacha Pity"})
 fql.pity = tz:Label({Text = "Loading..."})
 tz:Section({Name = "Gacha Rates"})
@@ -8834,6 +8836,26 @@ function U.iq()
 	upd(rq2, function(r8) if r8 then fql.r:Set(r8) end end, fql.r)
 	upd(rt2, function(r9) if r9 then fql.gr:Set(r9) end end, fql.gr)
 	upd(gh2, function(r10) if r10 then fql.gh:Set(r10) end end, fql.gh)
+	upd(function()
+		local d, ct = pd(), md("Data", "Catalog")
+		local tot, n, byR, top = 0, 0, {}, {}
+		for _, x in (d.Inventory or {}).Fishes or {} do
+			local fi = ct.Fish.GetById(x.fishId)
+			local v = fi and (fi.price or fi.value or fi.sellPrice or fi.basePrice) or 0
+			if type(v) ~= "number" then v = 0 end
+			tot += v n += 1
+			local r = fi and fi.rarity or "?"
+			byR[r] = (byR[r] or 0) + 1
+			table.insert(top, {v, fi and fi.name or x.fishId})
+		end
+		table.sort(top, function(a, b) return a[1] > b[1] end)
+		local parts = {}
+		for r, c in byR do table.insert(parts, `{r} x{c}`) end
+		table.sort(parts)
+		local tt = {}
+		for i = 1, math.min(3, #top) do table.insert(tt, `{top[i][2]} ({top[i][1]})`) end
+		return `Fish: {n} | Est. Value: {tot}\n{table.concat(parts, " | ")}\nTop: {#tt > 0 and table.concat(tt, ", ") or "-"}`
+	end, function(r) if r then fql.bag:Set(r) end end, fql.bag)
 	upd(function()
 		local isl = ""
 		pcall(function() isl = ic() end)
