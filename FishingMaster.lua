@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.42.3 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.42.3"
+-- Version: v1.42.4 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.42.4"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -6964,6 +6964,7 @@ gt:Dropdown({Name = "Sell Rarity", Options = ra, Default = {}, Multi = true, Fla
 ge.__FmAS = gt:Toggle({Name = "Auto Sell", Flag = "as"})
 gt:Toggle({Name = "Keep Quest Fish", Default = true, Flag = "pq"})
 
+local fql = {}
 local tz, qtx = gw:Tab({Name = "Status", Icon = "trophy"}), `Iq{game:GetService("HttpService"):GenerateGUID(false)}`
 -- (v1.38.0) Bảng trạng thái treo máy: cập nhật 5 giây/lần, liếc là biết đang làm gì
 tz:Section({Name = "Idle Status"})
@@ -6979,7 +6980,6 @@ local sql = tz:Label({Text = ktx})
 local ytx = `Yq{game:GetService("HttpService"):GenerateGUID(false)}`
 tz:Section({Name = "Soul Quest"})
 local yql = tz:Label({Text = ytx})
-local fql = {}
 tz:Section({Name = "Boss Rewards (Today)"})
 fql.bt = `Bq{game:GetService("HttpService"):GenerateGUID(false)}`
 fql.b = tz:Label({Text = fql.bt})
