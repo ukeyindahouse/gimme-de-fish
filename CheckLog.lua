@@ -1,15 +1,23 @@
 -- CheckLog.lua: đọc log FishingMaster và tạo báo cáo ngắn (cùng định dạng với check_log.py)
 -- Cách dùng: chạy file này trong executor (sau khi đã chạy FishingMaster một lúc).
--- Kết quả: copy vào clipboard, lưu ở Avenoric/Configs/FishingMaster/<tên>_Report.txt, và in ra console (F9).
+-- Kết quả: copy vào clipboard, lưu ở Ukoric/Configs/FishingMaster/<tên>_Report.txt, và in ra console (F9).
 -- Định dạng log: "YYYY-MM-DD HH:MM:SS | nội dung[ xN]"  (xN = dòng lặp, " <- " = xuống dòng)
 
 local lp = game:GetService("Players").LocalPlayer
-local dir = "Avenoric/Configs/FishingMaster/"
+-- FishingMaster ghi log vào Ukoric/... (thư mục cũ Avenoric/... chỉ còn để đọc log cũ nếu Ukoric chưa có)
+local dir = "Ukoric/Configs/FishingMaster/"
 local path = dir .. lp.Name .. "_Log.txt"
 local GAP = 120
 local MAX_ENTRIES = 30000
 
 local okr, raw = pcall(readfile, path)
+if not okr or type(raw) ~= "string" then
+	local oldDir = "Avenoric/Configs/FishingMaster/"
+	local okOld, rawOld = pcall(readfile, oldDir .. lp.Name .. "_Log.txt")
+	if okOld and type(rawOld) == "string" then
+		path, okr, raw = oldDir .. lp.Name .. "_Log.txt", true, rawOld
+	end
+end
 if not okr or type(raw) ~= "string" then
 	warn("[CheckLog] Không đọc được log: " .. path)
 	return
@@ -97,21 +105,42 @@ local soft, stops, resets, casts = {}, {}, {}, {}
 local fast, warpFail, sailReason, sailFail = {}, {}, {}, {}
 local bossSkip, bossMisc, compat = {}, {}, {}
 local dists = {}
+local warpDiag = {}
+local restDiag = {}
 local fastFailed, givingUp, safe = 0, 0, 0
+local versions, verOrder, curVer = {}, {}, "?"
+local startupOk, startupMiss, placeChanges, webhookFail, watchdog, trimmed = 0, {}, {}, {}, 0, 0
+local wdCause = {}
 local bossKeys = {"Too Far From Spot", "Fight Ended Without Catch", "Region On A Locked Island", "Trip Error", "Going Home Failed"}
 
 for _, e in entries do
 	local msg, n = e.msg, e.n
+	local sv = msg:match("^%[Script%] Fishing Master (v[%w%.%-]+)")
+	if sv then
+		curVer = sv
+	end
+	local vr = versions[curVer]
+	if not vr then
+		vr = {first = e.ts, last = e.ts, runs = 0, errs = 0}
+		versions[curVer] = vr
+		verOrder[#verOrder + 1] = curVer
+	end
+	vr.last = e.ts
+	if sv then
+		vr.runs += 1
+	end
 	if msg:sub(1, 7) == "[Error]" then
 		local key = msg:sub(1, 200)
 		local d = errors[key]
 		if not d then
-			d = {n = 0, first = e.ts, last = e.ts, msg = msg}
+			d = {n = 0, first = e.ts, last = e.ts, msg = msg, byVer = {}}
 			errors[key] = d
 			errorOrder[#errorOrder + 1] = d
 		end
 		d.n += n
 		d.last = e.ts
+		d.byVer[curVer] = (d.byVer[curVer] or 0) + n
+		vr.errs += n
 	else
 		local s = msg:match("Soft Failure: (.+)")
 		if s then
@@ -143,7 +172,16 @@ for _, e in entries do
 		end
 		local _, fs, ar = msg:match("%[Warp%] Fast Travel (%S+) | Status (%S+) | Arrived (%a+)")
 		if fs then
-			bump(fast, "Status " .. fs .. " / Arrived " .. ar, n)
+			local pdist = msg:match("Portal Dist (%S+)")
+			local pst = not pdist and "Portal (log cũ)" or pdist == "?" and "Portal ?" or msg:find("Portal Dist %S+ Moved") and "Moved Near Portal" or "Already Near Portal"
+			bump(fast, "Status " .. fs .. " / Arrived " .. ar .. " / " .. pst, n)
+		end
+		-- gom nguyên văn các dòng chẩn đoán warp / đặt spawn để in trong báo cáo (đồng bộ bản nhúng)
+		if (msg:find("[Warp]", 1, true) and (msg:find("NPC Table", 1, true) or msg:find("Before Set Spawn", 1, true) or msg:find("Region Event", 1, true) or msg:find("Near Interactives", 1, true) or msg:find("Portal Dist", 1, true))) or msg:find("Rejected Twice", 1, true) then
+			warpDiag[#warpDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 230) .. (n > 1 and " x" .. n or "")
+		end
+		if msg:find("[Rest]", 1, true) or msg:find("[Skill] No Skill", 1, true) or msg:find("Controller Alias", 1, true) or msg:find("[Fish] Island Locked", 1, true) then
+			restDiag[#restDiag + 1] = e.ts:sub(12) .. " " .. msg:sub(1, 230) .. (n > 1 and " x" .. n or "")
 		end
 		if msg:find("Fast Travel Failed", 1, true) then
 			fastFailed += n
@@ -178,6 +216,29 @@ for _, e in entries do
 		if cm then
 			bump(compat, cm, n)
 		end
+		if msg:find("[Compat] Startup Check: OK", 1, true) then
+			startupOk += n
+		end
+		local sm = msg:match("%[Compat%] Startup Check: Missing (.+)")
+		if sm then
+			bump(startupMiss, sm:sub(1, 200), n)
+		end
+		local pc = msg:match("%[Compat%] Place Version Changed: (.+)")
+		if pc then
+			placeChanges[#placeChanges + 1] = e.ts .. " " .. pc
+		end
+		local wh = msg:match("%[Webhook%] Send Failed: (.+)")
+		if wh then
+			bump(webhookFail, wh:sub(1, 80), n)
+		end
+		if msg:sub(1, 10) == "[Watchdog]" then
+			if msg:find("No Activity", 1, true) then watchdog += n end
+			local wc = msg:match("%[Watchdog%] Cause: (%w+)")
+			if wc then bump(wdCause, wc, n) end
+		end
+		if msg:sub(1, 5) == "[Log]" and msg:find("Trimmed", 1, true) then
+			trimmed += n
+		end
 		if msg:sub(1, 6) == "[Safe]" then
 			safe += n
 		end
@@ -197,6 +258,12 @@ end
 
 add("# Báo cáo log: " .. entries[1].ts .. " -> " .. entries[#entries].ts .. " (" .. #entries .. " dòng gộp)")
 
+add("\n## Phiên bản script trong log")
+for _, v in verOrder do
+	local r = versions[v]
+	add("  " .. v .. " (" .. r.first .. " -> " .. r.last .. ") | " .. r.runs .. " lần khởi động | " .. r.errs .. " lỗi")
+end
+
 add("\n## Lỗi [Error]")
 if #errorOrder == 0 then
 	add("  (không có)")
@@ -207,6 +274,13 @@ else
 	for i = 1, math.min(#errorOrder, 6) do
 		local d = errorOrder[i]
 		add("  " .. d.n .. "x (" .. d.first .. " -> " .. d.last .. ")")
+		local vs = {}
+		for _, v in verOrder do
+			if d.byVer[v] then
+				vs[#vs + 1] = v .. " x" .. d.byVer[v]
+			end
+		end
+		add("    theo version: " .. table.concat(vs, ", "))
 		add("    " .. (d.msg:sub(1, 420):gsub(" <%- ", "\n      <- ")))
 	end
 end
@@ -252,6 +326,20 @@ if not isEmpty(sailFail) then
 	addAll(top(sailFail, 5))
 end
 
+if #warpDiag > 0 then
+	add("\n## Chẩn đoán warp / đặt spawn (" .. #warpDiag .. " dòng, hiện 16 dòng cuối)")
+	for i = math.max(1, #warpDiag - 15), #warpDiag do
+		add("  " .. warpDiag[i])
+	end
+end
+
+if #restDiag > 0 then
+	add("\n## Máu / Năng lượng / Skill / Đảo khóa (" .. #restDiag .. " dòng, hiện 16 dòng cuối)")
+	for i = math.max(1, #restDiag - 15), #restDiag do
+		add("  " .. restDiag[i])
+	end
+end
+
 add("\n## Boss")
 if isEmpty(bossMisc) and #dists == 0 and isEmpty(bossSkip) then
 	add("  (không có gì đáng chú ý)")
@@ -281,21 +369,59 @@ if not isEmpty(compat) then
 	add("\n## [Compat] Event bị thiếu (game có thể đã đổi tên)")
 	addAll(top(compat, 10))
 end
+if startupOk > 0 or not isEmpty(startupMiss) or #placeChanges > 0 then
+	add("\n## Kiểm tra khởi động / cập nhật game")
+	add("  Startup Check OK: " .. startupOk .. " lần")
+	if not isEmpty(startupMiss) then
+		add("  Startup Check thiếu:")
+		addAll(top(startupMiss, 4))
+	end
+	for i = math.max(1, #placeChanges - 4), #placeChanges do
+		add("  Place Version đổi: " .. placeChanges[i])
+	end
+end
+if not isEmpty(webhookFail) or watchdog > 0 or trimmed > 0 then
+	add("\n## Webhook / Watchdog / Log")
+	if not isEmpty(webhookFail) then
+		add("  Webhook gửi thất bại:")
+		addAll(top(webhookFail, 5))
+	end
+	if watchdog > 0 then
+		add("  Watchdog restart: " .. watchdog .. " lần (xem các dòng trước đó để biết kẹt ở đâu)")
+		if not isEmpty(wdCause) then
+			add("  Nguyên nhân kẹt theo Watchdog:")
+			addAll(top(wdCause, 6))
+		end
+	end
+	if trimmed > 0 then
+		add("  Log đã tự cắt bớt: " .. trimmed .. " lần")
+	end
+end
 if safe > 0 then
 	add("\n## [Safe]: " .. safe .. " dòng (xem nếu script tự hop/dừng bất ngờ)")
 end
 
--- khoảng lặng
-local gaps = {}
+-- khoảng lặng: chỉ tính trong cùng phiên; dòng [Script] là mốc bắt đầu phiên mới,
+-- khoảng trống trước nó là thời gian offline giữa các phiên, không phải script treo.
+local gaps, sessions, offlineGaps, offlineTotal = {}, 0, 0, 0
 local prev = toSec(entries[1].ts)
-for i = 2, #entries do
-	local cur = toSec(entries[i].ts)
-	if cur - prev > GAP then
-		gaps[#gaps + 1] = {g = cur - prev, ts = entries[i - 1].ts, msg = entries[i - 1].msg}
+for i, e in entries do
+	if e.msg:match("^%[Script%] Fishing Master v") then sessions += 1 end
+	if i > 1 then
+		local cur = toSec(e.ts)
+		if cur - prev > GAP then
+			if e.msg:match("^%[Script%] Fishing Master v") then
+				offlineGaps += 1
+				offlineTotal += cur - prev
+			else
+				gaps[#gaps + 1] = {g = cur - prev, ts = entries[i - 1].ts, msg = entries[i - 1].msg}
+			end
+		end
+		prev = cur
 	end
-	prev = cur
 end
-add("\n## Khoảng lặng > " .. GAP .. "s (script có thể đã treo)")
+add("\n## Khoảng lặng > " .. GAP .. "s trong cùng phiên (script có thể đã treo)")
+add("  Phiên chạy trong log: " .. sessions .. " | Khoảng offline giữa các phiên > " .. GAP .. "s: " .. offlineGaps .. " lần, tổng " .. offlineTotal .. "s (không tính là treo)")
 if #gaps == 0 then
 	add("  (không có)")
 else

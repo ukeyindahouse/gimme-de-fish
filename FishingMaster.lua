@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.28.1 (2026-12-09)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.28.1"
+-- Version: v1.37.1 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.37.1"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -194,9 +194,51 @@ do
 		if #H.q >= 15 then return end
 		H.q[#H.q + 1] = {title, desc, color, H.pingOn(ev)}
 	end
+	-- (v1.30.0) Thống kê theo đảo, giai đoạn 1: chỉ đo và ghi log, chưa tự đổi đảo.
+	-- Coin là chênh lệch ròng trong lúc ở đảo (gồm bán cá/thưởng/trừ tiền), đọc như chỉ số tham khảo, không phải lợi nhuận thuần.
+	H.isl = {}
+	do
+		local ok, raw = pcall(readfile, `Ukoric/Configs/FishingMaster/{lp.Name}_IslandStats.json`)
+		if ok and type(raw) == "string" then
+			local okd, d = pcall(function() return js:JSONDecode(raw) end)
+			if okd and type(d) == "table" then
+				for isl, s in d do
+					if type(isl) == "string" and type(s) == "table" then
+						H.isl[isl] = {t = tonumber(s.t) or 0, fish = tonumber(s.fish) or 0, rare = tonumber(s.rare) or 0, boss = tonumber(s.boss) or 0, coin = tonumber(s.coin) or 0}
+					end
+				end
+			end
+		end
+	end
+	function H.islOf(isl)
+		local k = type(isl) == "string" and isl ~= "" and isl or "Sea"
+		local s = H.isl[k]
+		if not s then
+			s = {t = 0, fish = 0, rare = 0, boss = 0, coin = 0}
+			H.isl[k] = s
+		end
+		return s
+	end
+	function H.islText()
+		local rows = {}
+		for isl, s in H.isl do
+			if s.t >= 60 then
+				local h = s.t / 3600
+				table.insert(rows, {isl = isl, fph = s.fish / h, text = `{isl}: {math.floor(s.t / 60)}m | Fish {s.fish} ({math.floor(s.fish / h + 0.5)}/h) | Rare+ {s.rare} | Boss {s.boss} | CoinDelta {math.floor(s.coin / h + 0.5)}/h`})
+			end
+		end
+		table.sort(rows, function(a, b) return a.fph > b.fph end)
+		local out = {}
+		for i = 1, math.min(#rows, 6) do out[i] = rows[i].text end
+		return table.concat(out, "\n")
+	end
 	function H.catch(name, fo, boss, isl)
 		H.n.fish += 1
 		local rar = fo and fo.rarity
+		local st = H.islOf(isl)
+		st.fish += 1
+		if boss then st.boss += 1 end
+		if rar and (H.rank[rar] or 0) >= 3 then st.rare += 1 end
 		local where = isl ~= "" and isl or "Sea"
 		if boss then
 			H.n.boss += 1
@@ -234,7 +276,11 @@ do
 	}
 	function H.log(m)
 		local p7 = m:sub(1, 7)
-		if p7 ~= "[State]" and p7 ~= "[Config" and p7 ~= "[Webhoo" then H.beat = os.clock() end
+		if p7 ~= "[State]" and p7 ~= "[Config" and p7 ~= "[Webhoo" and p7 ~= "[Stats]" then
+			H.beat = os.clock()
+			H.last, H.lastAt = m, H.beat
+			if p7 == "[Error]" then H.lastErr = m end
+		end
 		if m:sub(1, 1) ~= "[" then return end
 		if m:sub(1, 7) == "[Error]" then
 			H.n.err += 1
@@ -322,6 +368,8 @@ do
 			table.sort(ibp)
 			if #ibp > 0 then out ..= `\nIsland Boss Casts: {table.concat(ibp, ", ")}` end
 		end
+		local islText = H.islText()
+		if islText ~= "" then out ..= `\nIsland Stats (cumulative):\n{islText}` end
 		if H.why then out ..= `\nLast stop: {H.why:sub(1, 120)} ({math.floor((now - H.whyAt) / 60)}m ago)` end
 		out ..= `\nUptime {math.floor(up / 3600)}h {math.floor(up % 3600 / 60)}m | Script {g.__FmVersion or "?"}`
 		if commit then H.cl = coin end
@@ -346,6 +394,33 @@ do
 				nx = os.clock() + math.max(mn, 5) * 60
 				local ok, t = pcall(H.status, true)
 				H.send("Summary", "Status", ok and t or `Status Error: {t}`, 3447003)
+			end
+		end
+	end)
+	-- Mẫu thống kê đảo mỗi 10s: cộng thời gian và chênh lệch coin cho đảo của mẫu trước.
+	-- dt chặn ở 30s để khoảng treo máy/hop server không thổi phồng thời gian ở một đảo.
+	task.spawn(function()
+		local lastT, lastI, lastCoin, tick = os.clock(), nil, nil, 0
+		while g.__FmHook == H do
+			task.wait(10)
+			tick += 1
+			local now = os.clock()
+			local dt = math.min(now - lastT, 30)
+			local oki, isl = pcall(function() return rv.IslandRegionController:GetCurrentIslandId() end)
+			local okd, d = pcall(pd)
+			local coin = okd and type(d) == "table" and tonumber(d.Coin) or nil
+			if lastI and dt > 0 then
+				local st = H.islOf(lastI)
+				st.t += dt
+				if coin and lastCoin then st.coin += coin - lastCoin end
+			end
+			lastT, lastI, lastCoin = now, oki and type(isl) == "string" and isl or nil, coin
+			if tick % 6 == 0 then
+				pcall(writefile, `Ukoric/Configs/FishingMaster/{lp.Name}_IslandStats.json`, js:JSONEncode(H.isl))
+			end
+			if tick % 60 == 0 then
+				local t = H.islText()
+				if t ~= "" then zx(`[Stats] Island Stats:\n{t}`) end
 			end
 		end
 	end)
@@ -451,6 +526,7 @@ do
 		local fastFailed, givingUp, safe = 0, 0, 0
 		local versions, verOrder, curVer = {}, {}, "?"
 		local startupOk, startupMiss, placeChanges, webhookFail, watchdog, trimmed = 0, {}, {}, {}, 0, 0
+		local wdCause = {}
 		local bossKeys = {"Too Far From Spot", "Fight Ended Without Catch", "Region On A Locked Island", "Trip Error", "Going Home Failed"}
 
 		for ei, e in entries do
@@ -575,7 +651,9 @@ do
 					bump(webhookFail, wh:sub(1, 80), n)
 				end
 				if msg:sub(1, 10) == "[Watchdog]" then
-					watchdog += n
+					if msg:find("No Activity", 1, true) then watchdog += n end
+					local wc = msg:match("%[Watchdog%] Cause: (%w+)")
+					if wc then bump(wdCause, wc, n) end
 				end
 				if msg:sub(1, 5) == "[Log]" and msg:find("Trimmed", 1, true) then
 					trimmed += n
@@ -729,6 +807,10 @@ do
 			end
 			if watchdog > 0 then
 				add("  Watchdog restart: " .. watchdog .. " lần (xem các dòng trước đó để biết kẹt ở đâu)")
+				if not isEmpty(wdCause) then
+					add("  Nguyên nhân kẹt theo Watchdog:")
+					addAll(top(wdCause, 6))
+				end
 			end
 			if trimmed > 0 then
 				add("  Log đã tự cắt bớt: " .. trimmed .. " lần")
@@ -738,17 +820,27 @@ do
 			add("\n## [Safe]: " .. safe .. " dòng (xem nếu script tự hop/dừng bất ngờ)")
 		end
 
-		-- khoảng lặng
-		local gaps = {}
+		-- khoảng lặng: chỉ tính trong cùng phiên; dòng [Script] là mốc bắt đầu phiên mới,
+		-- khoảng trống trước nó là thời gian offline giữa các phiên, không phải script treo.
+		local gaps, sessions, offlineGaps, offlineTotal = {}, 0, 0, 0
 		local prev = toSec(entries[1].ts)
-		for i = 2, #entries do
-			local cur = toSec(entries[i].ts)
-			if cur - prev > GAP then
-				gaps[#gaps + 1] = {g = cur - prev, ts = entries[i - 1].ts, msg = entries[i - 1].msg}
+		for i, e in entries do
+			if e.msg:match("^%[Script%] Fishing Master v") then sessions += 1 end
+			if i > 1 then
+				local cur = toSec(e.ts)
+				if cur - prev > GAP then
+					if e.msg:match("^%[Script%] Fishing Master v") then
+						offlineGaps += 1
+						offlineTotal += cur - prev
+					else
+						gaps[#gaps + 1] = {g = cur - prev, ts = entries[i - 1].ts, msg = entries[i - 1].msg}
+					end
+				end
+				prev = cur
 			end
-			prev = cur
 		end
-		add("\n## Khoảng lặng > " .. GAP .. "s (script có thể đã treo)")
+		add("\n## Khoảng lặng > " .. GAP .. "s trong cùng phiên (script có thể đã treo)")
+		add("  Phiên chạy trong log: " .. sessions .. " | Khoảng offline giữa các phiên > " .. GAP .. "s: " .. offlineGaps .. " lần, tổng " .. offlineTotal .. "s (không tính là treo)")
 		if #gaps == 0 then
 			add("  (không có)")
 		else
@@ -2622,7 +2714,8 @@ end
 
 function U.bo(f)
 	local x
-	if f.rn() and ul("island_lotus") and os.clock() >= (f.bl or 0) then
+	-- Lazy Mode: Rainbow đứng cuối thứ tự nên không xét Celestial ở bước Boss này
+	if f.rn() and not f.lz() and ul("island_lotus") and os.clock() >= (f.bl or 0) then
 		local cf, nw = md("Data", "Config", "SuperBossConfig").Bosses.celestial_rainbow, workspace:GetServerTimeNow()
 		if (f.s.rt or 0) > 0 then zv(f, "rt", f.s.rt, `[Rainbow] Spawned Signal At {os.date("%H:%M:%S", f.s.rt)}`) end
 		local w = workspace:FindFirstChild("World")
@@ -3623,8 +3716,14 @@ local function ss(f)
 		zv(f, "nse", tostring(#ks), `[Skill] No Skill Equipped, Restore Saved Set: {#ks > 0 and "OK" or "Failed (Save A Set First)"}`)
 	end
 	if #ks == 0 then return "Auto Fish Failed: No Skill Equipped" end
+	-- Lazy Mode: Boss trước Raid, có Boss thì bỏ qua vào Raid vòng này
+	local lbp, lbe
+	if f.lz() then
+		zv(f, "lz", "1", "[Lazy] Lazy Mode On | Order: Boss > Raid > Island Boss > Rainbow Boss > Farm")
+		lbp, lbe = U.bo(f)
+	end
 	local rz, rze = nil, nil
-	if f.tk() then
+	if f.tkJoin() and not lbp then
 		local g3, a3, b3 = pcall(f.rz)
 		if g3 then rz, rze = a3, b3 else rze = `Raid Error: {a3}` end
 	else
@@ -3641,7 +3740,7 @@ local function ss(f)
 		local u, ue = lq(f)
 		if u or ue then return nil, ue end
 	end
-	local bp, be = typeof(rz) == "Vector3" and rz or nil, nil
+	local bp, be = lbp or (typeof(rz) == "Vector3" and rz or nil), lbe
 	if not bp and (f.ab() or f.rn()) then bp, be = U.bo(f) end
 	f.bu = bp ~= nil
 	if f.ag() then
@@ -3749,11 +3848,16 @@ local function ss(f)
 			local u, ue = U.dy(f)
 			if u or ue then return nil, ue end
 		end
+		-- Lazy Mode: đổi vé Raid trước Rainbow; chế độ khác giữ thứ tự cũ
+		if f.lz() and f.tk() then
+			local u, ue = f.rk()
+			if u or ue then return nil, ue end
+		end
 		if f.rn() then
 			local u, ue = f.ru()
 			if u or ue then return nil, ue end
 		end
-		if f.tk() then
+		if not f.lz() and f.tk() then
 			local u, ue = f.rk()
 			if u or ue then return nil, ue end
 		end
@@ -4041,7 +4145,7 @@ local function ss(f)
 			qw(f, `z{zs}`, `{rq2 and "Rod" or "Soul"} Quest Waiting: Equip {({taiji_hooking_art = "Taiji Hooking Art", taiji_hooking_art_v2 = "Taiji Hooking Art V2", one_hook_supreme = "One Hook Supreme", rod_gate_20_percent = "Rod Gate 20%"})[zs] or (md("Data", "Catalog").Skill.GetById(zs) or {}).name or zs}`, rq2 and "Rod Quest" or "Soul Quest")
 		end
 	end
-	local up = L.Flags.hl == true and hi and f.hp and s.rl and f.st == "Running" and cj and not cj.dn and cj.p == f.hp and cj.fk
+	local up = L.Flags.hls == true and hi and f.hp and s.rl and f.st == "Running" and cj and not cj.dn and cj.p == f.hp and cj.fk
 	local uj = up and mo(Vector3.new(f.hp.X, 1000, f.hp.Z), 1e6, up)
 	local re = s.rl and f.st == "Running" and U.rl(f, s, zk) or not (s.cr or s.rr) and f.st == "Running" and "Bite Timeout"
 	if uj then zx("[Hidden] Lift To Sky While Reeling") end
@@ -4877,6 +4981,86 @@ ge.__FmGT = (ge.__FmGT or 0) + 1
 if ge.__FmG then ge.__FmG.st = "Stopped" end
 if ge.__FmD then pcall(function() ge.__FmD:Destroy() end) end
 ge.__FmD = nil
+-- (v1.28.2) Tách Flag trùng: sr = Sell Rarity (bảng), srt = Farm Skill Rotation (boolean); hl = Auto Log Report phút (chuỗi số), hls = Hidden Lift (boolean).
+-- (v1.29.0) Chống lỗi config: trước khi UI nạp, kiểm kiểu dữ liệu từng Flag đã biết, sửa giá trị sai kiểu và ghi log.
+-- Config cũ: giá trị boolean ở sr/hl là của công tắc, chuyển sang khóa mới. Khóa lạ được giữ nguyên để tương thích bản sau.
+do
+	local cp = `Ukoric/Configs/FishingMaster/{lp.Name}.json`
+	if isfile and readfile and writefile and isfile(cp) then
+		local ok, cd = pcall(function() return hs:JSONDecode(readfile(cp)) end)
+		if ok and type(cd) == "table" then
+			local fixed = {}
+			if type(cd.sr) == "boolean" and cd.srt == nil then cd.srt, cd.sr = cd.sr, nil; table.insert(fixed, "sr->srt") end
+			if type(cd.hl) == "boolean" and cd.hls == nil then cd.hls, cd.hl = cd.hl, nil; table.insert(fixed, "hl->hls") end
+			local spec = {
+				table = {"ys", "sr", "ur", "xr", "mm", "hg", "hv"},
+				boolean = {"af", "ab", "ib", "hq", "dr", "am", "lz", "fp", "fr", "fv", "au", "dq", "rw", "tk", "tc", "qa", "ka", "ya", "as", "pq", "ua", "xa", "gs", "ma", "rb", "ai", "tv", "zy", "wb", "hf", "hls", "ag", "bsk", "srt", "rl"},
+				string = {"fi", "ip", "rt", "qs", "ks", "gk", "gr", "gt", "gi", "gv", "gn", "rd", "si", "sv", "es", "ea", "lg", "sb", "ri", "rj", "hu", "hp", "hr", "hm", "hw", "hl"},
+			}
+			for _, k in spec.table do
+				local v = cd[k]
+				if v ~= nil and type(v) ~= "table" then
+					cd[k] = nil
+					table.insert(fixed, `{k}: {type(v)} -> removed`)
+				elseif type(v) == "table" then
+					local seen, out, bad = {}, {}, false
+					for _, s in v do
+						if type(s) == "string" and not seen[s] then seen[s] = true; table.insert(out, s) else bad = true end
+					end
+					if bad then cd[k] = out; table.insert(fixed, `{k}: cleaned`) end
+				end
+			end
+			for _, k in spec.boolean do
+				if cd[k] ~= nil and type(cd[k]) ~= "boolean" then
+					table.insert(fixed, `{k}: {type(cd[k])} -> removed`)
+					cd[k] = nil
+				end
+			end
+			for _, k in spec.string do
+				-- Dropdown đơn lưu false khi chưa chọn; TextBox lưu chuỗi.
+				if cd[k] ~= nil and type(cd[k]) ~= "string" and cd[k] ~= false then
+					table.insert(fixed, `{k}: {type(cd[k])} -> removed`)
+					cd[k] = nil
+				end
+			end
+			if #fixed > 0 then
+				pcall(writefile, cp, hs:JSONEncode(cd))
+				zx(`[Config] Repaired {#fixed} Value(s): {table.concat(fixed, ", ")}`)
+			end
+			-- (v1.32.0) Sao lưu config khi khởi động nếu nội dung khác bản sao lưu gần nhất; giữ 5 bản.
+			-- Bản sao lưu chứa webhook như config gốc, chỉ để khôi phục trên máy này, không chia sẻ.
+			pcall(function()
+				if not (isfolder and makefolder and listfiles and delfile) then return end
+				local dir = "Ukoric/Configs/FishingMaster/Backups"
+				if not isfolder("Ukoric/Configs/FishingMaster") then makefolder("Ukoric/Configs/FishingMaster") end
+				if not isfolder(dir) then makefolder(dir) end
+				local cur = hs:JSONEncode(cd)
+				local mine = {}
+				for _, p in listfiles(dir) do
+					local name = tostring(p):match("([^/\\]+)$") or ""
+					if name:sub(1, #lp.Name + 1) == lp.Name .. "_" then table.insert(mine, name) end
+				end
+				table.sort(mine)
+				local latest = mine[#mine]
+				local same = false
+				if latest then
+					local okb, rawb = pcall(readfile, dir .. "/" .. latest)
+					same = okb and rawb == cur
+				end
+				if not same then
+					local stamp = os.date("%Y%m%d-%H%M%S")
+					writefile(`{dir}/{lp.Name}_{stamp}.json`, cur)
+					table.insert(mine, `{lp.Name}_{stamp}.json`)
+					table.sort(mine)
+					zx(`[Config] Backup Saved: {lp.Name}_{stamp}.json`)
+				end
+				while #mine > 5 do
+					pcall(delfile, dir .. "/" .. table.remove(mine, 1))
+				end
+			end)
+		end
+	end
+end
 local gw = L:Window({Title = `Fishing Master {(getgenv and getgenv() or _G).__FmVersion} | Userkey The Scripter`, Config = `FishingMaster/{lp.Name}`})
 zx(`[Script] Fishing Master {(getgenv and getgenv() or _G).__FmVersion} | Userkey The Scripter`)
 do
@@ -5143,7 +5327,8 @@ local function fs()
 	local f = {st = "Running", s = {cd = {}, sw = 0, bs = 0, rt = 0}, cs = {}, c = 0, rp = true, dn = false, bu = false, qx = qxm, qxe = qxe, qw = {}, nq = false, zv = {sh = ""}, rx = 0, tx = 0, lx = 0, ry = 0, ir = false, rt = {}, rsk = false, rss = false, rcs = false, rbs = {}}
 	function f.ao() return L.Flags.as == true end
 	function f.am() return L.Flags.am == true end -- (v1.21.0) Auto All: một nút làm Raid > Boss > Celestial > Boss đảo > Farm (+ Hard Quest); tắt các quest Skill/Daily/Rod/Soul/Newest Island
-	function f.fp() return L.Flags.fp == true and not f.am() end -- (v1.24.0) Auto Full
+	function f.lz() return L.Flags.lz == true and not f.am() end -- (v1.35.0) Lazy Mode: Boss > Raid > Island Boss > Rainbow Boss > Farm, không quest/daily
+	function f.fp() return L.Flags.fp == true and not f.am() and not f.lz() end -- (v1.24.0) Auto Full
 	function f.fa() return f.am() or f.fp() end -- boss/raid/celestial/boss đảo/hard quest luôn bật khi Auto All hoặc Auto Full
 	function f.au() return L.Flags.au == true and not f.am() end
 	function f.qa() return ((L.Flags.qa == true or L.Flags.ka == true) and not f.am()) or (f.fp() and f.qs() ~= nil) end
@@ -5252,10 +5437,10 @@ local function fs()
 		f.pkc, f.pkt = out, os.clock() + 15
 		return out
 	end
-	function f.sr() return L.Flags.sr or {} end
+	function f.sr() return type(L.Flags.sr) == "table" and L.Flags.sr or {} end
 	function f.fi() return ix[L.Flags.fi] end
-	function f.ab() return L.Flags.ab == true or f.fa() end
-	function f.ib() return L.Flags.ib == true or f.fa() end
+	function f.ab() return L.Flags.ab == true or f.fa() or f.lz() end
+	function f.ib() return L.Flags.ib == true or f.fa() or f.lz() end
 	-- (v1.16.0) Tự tắt công tắc khi việc đã xong: ghi log + webhook "Quest Done" (công tắc lưu ở getgenv().__FmTog / __FmIBT)
 	function f.off(key, why, silent)
 		local G = getgenv and getgenv() or _G
@@ -5350,7 +5535,7 @@ local function fs()
 	function f.hf() return L.Flags.hf == true end
 	function f.dq() return (L.Flags.dq == true and not f.am()) or f.fp() end
 	function f.rn()
-		if L.Flags.rw == true or f.fa() then return true end
+		if L.Flags.rw == true or f.fa() or f.lz() then return true end
 		if L.Flags.ka ~= true then return false end
 		local q, d = f.qs(), pd()
 		local c4 = q and ((d.Quest or {}).Current or {}).Id == q[1] and (md("Data", "Config", "QuestConfig").Data or {})[q[1]] or {}
@@ -5359,7 +5544,11 @@ local function fs()
 		end
 		return false
 	end
-	function f.tk() return L.Flags.tk == true or f.fa() end
+	-- (v1.33.0) Thu thập vé: câu cá đổi vé và đổi vé như Auto Raid nhưng không vào Raid,
+	-- giống chế độ tích mồi Rainbow. Bật tc thì chặn vào Raid kể cả Auto All/Full đang bật.
+	function f.tc() return L.Flags.tc == true end
+	function f.tk() return L.Flags.tk == true or f.fa() or f.tc() or f.lz() end
+	function f.tkJoin() return (L.Flags.tk == true or f.fa() or f.lz()) and not f.tc() end
 	function f.nv(il, ni, tg, fn, ux, tt)
 		local ok, e = ti(f, il, f.bk())
 		if not ok then return nil, e or f.st == "Running" and "Move Failed" or nil end
@@ -5943,7 +6132,7 @@ local function fs()
 			end
 			return true
 		end
-		if L.Flags.sr ~= true then return true end
+		if L.Flags.srt ~= true then return true end
 		if os.clock() < (f.sx or 0) then return true end
 		f.sx = os.clock() + (tonumber(L.Flags.ri) or 10) * 60
 		-- Mỗi lần dùng một chiêu thì mastery của chiêu đó +10 (người dùng xác nhận). Chỉ xoay Ô ĐẦU TIÊN; các ô còn lại giữ nguyên để gặp cá mạnh vẫn câu nhanh.
@@ -6713,6 +6902,7 @@ do
 		if not v then return end
 		wg("am", function()
 			if L.Flags.fp == true and ge.__FmFPT then ge.__FmFPT:Set(false) end
+			if L.Flags.lz == true and ge.__FmLZT then ge.__FmLZT:Set(false) end
 			for x, t in qq do
 				if L.Flags[x] == true then t:Set(false) end
 			end
@@ -6720,10 +6910,23 @@ do
 		end)
 	end})
 
+	ge.__FmLZT = gt:Toggle({Name = "Lazy Mode", Flag = "lz", Callback = function(v)
+		if not v then return end
+		wg("lz", function()
+			if L.Flags.am == true and ge.__FmAMT then ge.__FmAMT:Set(false) end
+			if L.Flags.fp == true and ge.__FmFPT then ge.__FmFPT:Set(false) end
+			for x, t in qq do
+				if L.Flags[x] == true then t:Set(false) end
+			end
+			gw:Notify({Title = "Auto Fish", Text = `Lazy Mode On: Boss > Raid > Island Boss > Rainbow Boss > Farm{L.Flags.af == true and "" or ". Turn On Auto Fish"}`})
+		end)
+	end})
+
 	ge.__FmFPT = gt:Toggle({Name = "Auto Full (Newbie To Endgame)", Flag = "fp", Callback = function(v)
 		if not v then return end
 		wg("fp", function()
 			if L.Flags.am == true and ge.__FmAMT then ge.__FmAMT:Set(false) end
+			if L.Flags.lz == true and ge.__FmLZT then ge.__FmLZT:Set(false) end
 			for x, t in qq do
 				if L.Flags[x] == true then t:Set(false) end
 			end
@@ -6736,27 +6939,23 @@ do
 	gt:Toggle({Name = "Full: Auto Buy Rods", Default = true, Flag = "fr"})
 	gt:Toggle({Name = "Rest When HP/Energy Low", Default = true, Flag = "fv"})
 
+	-- Quest gộp Rod/Skill/Soul vào một mục, không còn ba mục riêng (v1.33.0)
 	gt:Section({Name = "Quest"})
 	qq.au = gt:Toggle({Name = "Auto Newest Island", Flag = "au", Callback = qo("au")})
 	qq.dq = gt:Toggle({Name = "Auto Daily Quest", Flag = "dq", Callback = qo("dq")})
 	qq.rw = gt:Toggle({Name = "Auto Rainbow Boss", Flag = "rw", Callback = qo("rw")})
 	ge.__FmRwTg = qq.rw
+	gt:Dropdown({Name = "Select Rod Quest", Options = qz, Flag = "qs"})
+	qq.qa = gt:Toggle({Name = "Auto Rod Quest", Flag = "qa", Callback = qo("qa")})
+	gt:Dropdown({Name = "Select Skill Quest", Options = kz, Flag = "ks"})
+	qq.ka = gt:Toggle({Name = "Auto Skill Quest", Flag = "ka", Callback = qo("ka")})
+	gt:Dropdown({Name = "Select Soul Quest", Options = qgz, Default = {}, Multi = true, Flag = "ys"})
+	qq.ya = gt:Toggle({Name = "Auto Soul Quest", Flag = "ya", Callback = qo("ya")})
 
 	gt:Section({Name = "Raid"})
 	gt:Dropdown({Name = "Select Raid", Options = {"Solo", "With Friends", "Anyone"}, Default = "Solo", Flag = "rt"})
 	qq.tk = gt:Toggle({Name = "Auto Raid", Flag = "tk", Callback = qo("tk")})
-
-	gt:Section({Name = "Rod"})
-	gt:Dropdown({Name = "Select Rod Quest", Options = qz, Flag = "qs"})
-	qq.qa = gt:Toggle({Name = "Auto Rod Quest", Flag = "qa", Callback = qo("qa")})
-
-	gt:Section({Name = "Skill"})
-	gt:Dropdown({Name = "Select Skill Quest", Options = kz, Flag = "ks"})
-	qq.ka = gt:Toggle({Name = "Auto Skill Quest", Flag = "ka", Callback = qo("ka")})
-
-	gt:Section({Name = "Soul"})
-	gt:Dropdown({Name = "Select Soul Quest", Options = qgz, Default = {}, Multi = true, Flag = "ys"})
-	qq.ya = gt:Toggle({Name = "Auto Soul Quest", Flag = "ya", Callback = qo("ya")})
+	gt:Toggle({Name = "Collect Raid Tickets Only", Flag = "tc"})
 	ge.__FmTog = {qa = qq.qa, ka = qq.ka, ya = qq.ya, rw = qq.rw, tk = qq.tk}
 end
 
@@ -6788,15 +6987,200 @@ tz:Section({Name = "Gacha Rates"})
 fql.gr = tz:Label({Text = "Loading..."})
 tz:Section({Name = "Gacha History"})
 fql.gh = tz:Label({Text = "Loading..."})
+tz:Section({Name = "Leaderboards"})
+fql.lb = tz:Label({Text = "Press Check Leaderboards"})
+tz:Button({Name = "Check Leaderboards", Callback = function()
+	-- (v1.36.0) Quét nguồn bảng xếp hạng của game: leaderstats, module/controller tên
+	-- Leaderboard/Ranking, và nhãn GUI chứa Rank/Top. Script chưa từng đọc dữ liệu này
+	-- nên bản đầu ghi log [Rank] để xác định đúng nguồn, rồi mới hiện hạng chính xác.
+	local lines = {}
+	local function add(s)
+		table.insert(lines, s)
+		zx(`[Rank] {s}`)
+	end
+	local ls = lp:FindFirstChild("leaderstats")
+	if ls then
+		for _, v in ls:GetChildren() do
+			add(`leaderstats {v.Name} = {tostring(v.Value)}`)
+		end
+	else
+		add("leaderstats: None")
+	end
+	local rs = game:GetService("ReplicatedStorage")
+	local found = 0
+	for _, x in rs:GetDescendants() do
+		local n = x.Name:lower()
+		if n:find("leaderboard", 1, true) or n:find("ranking", 1, true) then
+			found += 1
+			if found <= 20 then add(`Module {x:GetFullName()}`) end
+		end
+	end
+	add(`Leaderboard Modules Found: {found}`)
+	local gui = 0
+	local pg = lp:FindFirstChildOfClass("PlayerGui")
+	if pg then
+		for _, x in pg:GetDescendants() do
+			if x:IsA("TextLabel") or x:IsA("TextButton") then
+				local t = x.Text or ""
+				local low = t:lower()
+				if low:find("leaderboard", 1, true) or low:find("ranking", 1, true) or t:match("#%d+") or low:match("top %d+") then
+					gui += 1
+					if gui <= 30 then add(`GUI {x.Name}: {t:sub(1, 120)}`) end
+				end
+			end
+		end
+	end
+	add(`Rank GUI Labels Found: {gui}`)
+	local okp, d = pcall(pd)
+	if okp and type(d) == "table" then
+		local stats = {}
+		for k, v in d do
+			if type(v) == "number" then
+				local low = tostring(k):lower()
+				if low:find("level", 1, true) or low:find("coin", 1, true) or low:find("gem", 1, true) or low:find("catch", 1, true) or low:find("kill", 1, true) then
+					table.insert(stats, `{k}={v}`)
+				end
+			end
+		end
+		table.sort(stats)
+		add(`Own Stats: {#stats > 0 and table.concat(stats, " | ") or "None Found"}`)
+	end
+	fql.lb:Set(table.concat(lines, "\n"))
+	gw:Notify({Title = "Leaderboards", Text = `Scan Done: {found} Modules, {gui} GUI Labels (Details In Log)`})
+end})
+tz:Button({Name = "Probe Variables", Callback = function()
+	-- (v1.37.0) Dò biến sâu để tìm đúng nguồn bảng xếp hạng: cấu trúc PlayerData
+	-- (khóa + kiểu, 2 cấp), module/config/packet tên chứa Rank/Leader/Top/Score,
+	-- controller khả nghi và cây GUI xếp hạng. Chỉ ghi khóa/kiểu/tên, không ghi
+	-- webhook hay giá trị config. Kết quả lưu file Probe để gửi lại phân tích.
+	local out = {`FishingMaster Probe {(getgenv and getgenv() or _G).__FmVersion} | {os.date("%Y-%m-%d %H:%M:%S")} | Player {lp.Name}`}
+	local function add(s) table.insert(out, s) end
+	local keys = {"rank", "leader", "top", "score", "board", "season", "trophy", "point"}
+	local function hit(name)
+		local low = tostring(name):lower()
+		for _, k in keys do
+			if low:find(k, 1, true) then return true end
+		end
+		return false
+	end
+	add("\n== PlayerData Structure (key: type) ==")
+	local okp, d = pcall(pd)
+	if okp and type(d) == "table" then
+		local top = {}
+		for k, v in d do table.insert(top, {tostring(k), v}) end
+		table.sort(top, function(a, b) return a[1] < b[1] end)
+		for _, e in top do
+			local k, v = e[1], e[2]
+			if type(v) == "table" then
+				local n, sub = 0, {}
+				for k2, v2 in v do
+					n += 1
+					if n <= 40 then table.insert(sub, `{tostring(k2)}:{type(v2)}`) end
+				end
+				table.sort(sub)
+				add(`{k}: table[{n}] {{ {table.concat(sub, ", ")} }}`)
+			else
+				add(`{k}: {type(v)} = {tostring(v):sub(1, 60)}`)
+			end
+		end
+	else
+		add("PlayerData: Not Loaded")
+	end
+	add("\n== Suspect Keys In PlayerData (rank/leader/top/score/board/season/trophy/point) ==")
+	local function walk(t, path, depth)
+		if depth > 3 or type(t) ~= "table" then return end
+		for k, v in t do
+			local p = path == "" and tostring(k) or `{path}.{tostring(k)}`
+			if hit(k) then add(`{p}: {type(v)}{type(v) ~= "table" and " = " .. tostring(v):sub(1, 80) or ""}`) end
+			if type(v) == "table" then walk(v, p, depth + 1) end
+		end
+	end
+	if okp and type(d) == "table" then walk(d, "", 1) end
+	add("\n== ReplicatedStorage Suspect Modules/Config/Packets ==")
+	local rs = game:GetService("ReplicatedStorage")
+	local nmod = 0
+	for _, x in rs:GetDescendants() do
+		if hit(x.Name) and (x:IsA("ModuleScript") or x:IsA("Folder")) then
+			nmod += 1
+			if nmod <= 100 then add(`{x.ClassName} {x:GetFullName()}`) end
+		end
+	end
+	add(`Total Suspect Modules/Folders: {nmod}`)
+	add("\n== Data/Config Children ==")
+	local cfg = rs:FindFirstChild("Data") and rs.Data:FindFirstChild("Config")
+	if cfg then
+		local names = {}
+		for _, x in cfg:GetChildren() do table.insert(names, x.Name) end
+		table.sort(names)
+		add(table.concat(names, ", "))
+	else
+		add("Data/Config: Not Found")
+	end
+	add("\n== Controllers Suspect (rv) ==")
+	local ctl = {"LeaderboardController", "RankingController", "RankController", "TopController", "ScoreController", "SeasonController", "TrophyController"}
+	for _, n in ctl do
+		local ok, v = pcall(function() return rv[n] end)
+		add(`rv.{n}: {ok and v ~= nil and type(v) or "missing"}`)
+	end
+	add("\n== PlayerGui Suspect Objects ==")
+	local pg = lp:FindFirstChildOfClass("PlayerGui")
+	local ngui = 0
+	if pg then
+		for _, x in pg:GetDescendants() do
+			if hit(x.Name) then
+				ngui += 1
+				if ngui <= 80 then
+					local extra = (x:IsA("TextLabel") or x:IsA("TextButton")) and ` Text="{(x.Text or ""):sub(1, 80)}"` or ""
+					add(`{x.ClassName} {x:GetFullName()}{extra}`)
+				end
+			end
+		end
+	end
+	add(`Total Suspect GUI Objects: {ngui}`)
+	add("\n== leaderstats ==")
+	local ls = lp:FindFirstChild("leaderstats")
+	if ls then
+		for _, v in ls:GetChildren() do add(`{v.Name} ({v.ClassName}) = {tostring(v.Value)}`) end
+	else
+		add("None")
+	end
+	local path = `Ukoric/Configs/FishingMaster/{lp.Name}_Probe.txt`
+	local text = table.concat(out, "\n")
+	local okw = pcall(writefile, path, text)
+	local copied = pcall(function()
+		if setclipboard then setclipboard(text) else error("no clipboard") end
+	end)
+	-- Gửi kết quả dò về webhook theo từng khúc (embed Discord giới hạn ~4096 ký tự),
+	-- tối đa 10 tin để không tràn hàng đợi webhook. Nội dung không chứa webhook/config.
+	local sent = 0
+	local hook = (getgenv and getgenv() or _G).__FmHook
+	if hook and hook.send and type(L.Flags.hu) == "string" and L.Flags.hu ~= "" then
+		local chunks, cur = {}, ""
+		for _, line in out do
+			if #cur + #line + 1 > 3400 and cur ~= "" then
+				table.insert(chunks, cur)
+				cur = ""
+			end
+			cur = cur == "" and line or cur .. "\n" .. line
+		end
+		if cur ~= "" then table.insert(chunks, cur) end
+		for i, chunk in chunks do
+			if i > 10 then break end
+			hook.send("Summary", `Probe Variables {i}/{math.min(#chunks, 10)}`, "```\n" .. chunk .. "\n```", 3447003, false)
+			sent += 1
+		end
+	end
+	zx(`[Probe] Done | {#out} Lines | Modules {nmod} | GUI {ngui} | Saved {path} | Webhook {sent} Message(s)`)
+	gw:Notify({Title = "Probe Variables", Text = okw and `Probe Saved{copied and " + Copied" or ""}{sent > 0 and ` + Sent To Webhook ({sent})` or " (Webhook Not Set)"}` or "Probe Failed To Save"})
+end})
 
 local tm = gw:Tab({Name = "Misc", Icon = "four-squares-grid"})
-tm:Section({Name = "Unit"})
-tm:Dropdown({Name = "Delete Rarity", Options = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical"}, Default = {}, Multi = true, Flag = "ur"})
+tm:Section({Name = "Delete"})
+tm:Dropdown({Name = "Delete Unit Rarity", Options = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical"}, Default = {}, Multi = true, Flag = "ur"})
 xk = tm:Toggle({Name = "Auto Delete Unit", Flag = "ua", Callback = function(v)
 	if v then wg("ua", U.xy) elseif ge.__FmU then ge.__FmU.st = "Stopped" end
 end})
-tm:Section({Name = "Aura"})
-tm:Dropdown({Name = "Delete Rarity", Options = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical", "Divine"}, Default = {}, Multi = true, Flag = "xr"})
+tm:Dropdown({Name = "Delete Aura Rarity", Options = {"Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythical", "Divine"}, Default = {}, Multi = true, Flag = "xr"})
 xz = tm:Toggle({Name = "Auto Delete Aura", Flag = "xa", Callback = function(v)
 	if v then wg("xa", U.xw) elseif ge.__FmO then ge.__FmO.st = "Stopped" end
 end})
@@ -6815,12 +7199,11 @@ tq:Dropdown({Name = "Stop At Rarity", Options = {"Off", "Rare", "Epic", "Legenda
 tq:TextBox({Name = "Stop At Item (name or id)", Placeholder = "e.g. dragon", Flag = "gi"})
 tq:TextBox({Name = "Keep Currency (stop below)", Placeholder = "0 = off", Flag = "gv"})
 tq:TextBox({Name = "Max Rolls Per Session", Placeholder = "0 = unlimited", Flag = "gn"})
-tq:Section({Name = "Skill Market"})
+tq:Section({Name = "Market"})
 tq:Dropdown({Name = "Select Skills", Options = mz, Default = {}, Multi = true, Flag = "mm"})
 mk = tq:Toggle({Name = "Auto Buy Skill Market", Flag = "ma", Callback = function(v)
 	if v then wg("ma", U.mg) elseif ge.__FmM then ge.__FmM.st = "Stopped" end
 end})
-tq:Section({Name = "Rod Market"})
 tq:Dropdown({Name = "Select Rod", Options = rz, Flag = "rd"})
 rk = tq:Toggle({Name = "Auto Buy Rod", Flag = "rb", Callback = function(v)
 	if v then
@@ -6996,12 +7379,7 @@ function U.ep(n, id)
 	if ez.rw then ez.rw() end
 end
 
-if eo then
-	local tv = gw:Tab({Name = "Visual", Icon = "eye"})
-	tv:Section({Name = "Effect"})
-	tv:Dropdown({Name = "Rod Skin", Options = eo[1][1], Default = "Default", Flag = "es", Callback = function(v) U.ep("RodSkinId", eo[1][2][v]) end})
-	tv:Dropdown({Name = "Aura", Options = eo[2][1], Default = "Default", Flag = "ea", Callback = function(v) U.ep("AuraCatalogId", eo[2][2][v]) end})
-end
+-- Rod Skin/Aura chuyển vào tab Setting mục GUI, bỏ tab Visual riêng (v1.33.0)
 
 local function zp()
 	if ge.__FmP then return nil, "Already On" end
@@ -7089,7 +7467,7 @@ local function zp()
 	return true
 end
 
-U.lgd = {["Rest When HP/Energy Low"] = "Nghỉ Khi Máu/Năng Lượng Thấp", ["Full: Auto Buy Rods"] = "Full: Tự Mua Rod", ["Auto Full (Newbie To Endgame)"] = "Tự Động Full (Người Mới Tới Endgame)", ["Hidden: Lift To Sky While Reeling"] = "Hidden: Nâng Lên Trời Khi Kéo Cá", ["Boss Skill Set"] = "Bộ Skill Đánh Boss", ["Save Current Skills As Boss Set"] = "Lưu Skill Hiện Tại Làm Bộ Đánh Boss", ["Clear Boss Skill Set"] = "Xóa Bộ Skill Đánh Boss", ["Farm Skill Rotation"] = "Xoay Chiêu Khi Farm Cá", ["Rotation Interval (Min)"] = "Chu Kỳ Xoay Chiêu (Phút)", ["Auto All (One Button)"] = "Tự Động Tất Cả (1 Nút)", ["All In One"] = "Tất Cả Trong Một", ["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
+U.lgd = {["Probe Variables"] = "Dò Biến", ["Check Leaderboards"] = "Kiểm Tra Bảng Xếp Hạng", ["Lazy Mode"] = "Chế Độ Lazy", ["Self Check"] = "Tự Kiểm Tra", ["Collect Raid Tickets Only"] = "Chỉ Thu Thập Vé Raid", ["Delete Unit Rarity"] = "Độ Hiếm Unit Cần Xóa", ["Delete Aura Rarity"] = "Độ Hiếm Aura Cần Xóa", ["Rest When HP/Energy Low"] = "Nghỉ Khi Máu/Năng Lượng Thấp", ["Full: Auto Buy Rods"] = "Full: Tự Mua Rod", ["Auto Full (Newbie To Endgame)"] = "Tự Động Full (Người Mới Tới Endgame)", ["Hidden: Lift To Sky While Reeling"] = "Hidden: Nâng Lên Trời Khi Kéo Cá", ["Boss Skill Set"] = "Bộ Skill Đánh Boss", ["Save Current Skills As Boss Set"] = "Lưu Skill Hiện Tại Làm Bộ Đánh Boss", ["Clear Boss Skill Set"] = "Xóa Bộ Skill Đánh Boss", ["Farm Skill Rotation"] = "Xoay Chiêu Khi Farm Cá", ["Rotation Interval (Min)"] = "Chu Kỳ Xoay Chiêu (Phút)", ["Auto All (One Button)"] = "Tự Động Tất Cả (1 Nút)", ["All In One"] = "Tất Cả Trong Một", ["Select Farm Island"] = "Chọn Đảo Câu", ["Auto Fish"] = "Tự Động Câu Cá", ["Auto Boss"] = "Tự Động Săn Boss", ["Auto Island Boss"] = "Tự Động Săn Boss Đảo", ["Auto Island Quest (Hard)"] = "Tự Động Nhiệm Vụ Đảo (Khó)", ["Auto Rainbow Boss"] = "Tự Động Boss Cầu Vồng", ["Auto Raid"] = "Tự Động Raid", ["Select Raid"] = "Chọn Raid", ["Select Rod Quest"] = "Chọn Nhiệm Vụ Cần", ["Auto Rod Quest"] = "Tự Động Nhiệm Vụ Cần", ["Select Skill Quest"] = "Chọn Nhiệm Vụ Kỹ Năng", ["Auto Skill Quest"] = "Tự Động Nhiệm Vụ Kỹ Năng", ["Auto Newest Island"] = "Tự Động Câu Đảo Mới Nhất", ["Auto Daily Quest"] = "Tự Động Nhiệm Vụ Hằng Ngày", ["Select Soul Quest"] = "Chọn Nhiệm Vụ Tộc", ["Auto Soul Quest"] = "Tự Động Nhiệm Vụ Tộc", ["Sell Rarity"] = "Độ Hiếm Cần Bán", ["Auto Sell"] = "Tự Động Bán", ["Keep Quest Fish"] = "Giữ Cá Cho Nhiệm Vụ", ["Delete Rarity"] = "Độ Hiếm Cần Xóa", ["Auto Delete Unit"] = "Tự Động Xóa Unit", ["Auto Delete Aura"] = "Tự Động Xóa Aura", ["Select Gacha"] = "Chọn Gacha", ["Select Roll"] = "Chọn Số Lượt Quay", ["Auto Roll"] = "Tự Động Quay", ["Select Skills"] = "Chọn Kỹ Năng", ["Auto Buy Skill Market"] = "Tự Động Mua Skill Market", ["Select Rod"] = "Chọn Cần Câu", ["Auto Buy Rod"] = "Tự Động Mua Cần", ["Select Island"] = "Chọn Đảo", ["Auto Island"] = "Tự Động Tới Đảo", ["Select NPC"] = "Chọn NPC", ["Teleport To NPC"] = "Dịch Chuyển Tới NPC", ["Hop Server"] = "Đổi Server", ["Hop Low Server"] = "Đổi Server Ít Người", ["Rod Skin"] = "Skin Cần Câu", ["Aura"] = "Aura", ["Select Language"] = "Chọn Ngôn Ngữ", ["Select Boat"] = "Chọn Thuyền", ["Safe"] = "An Toàn", ["Hidden Fishing"] = "Câu Cá Ẩn", ["FPS Booster"] = "Tăng FPS", ["Auto Gear"] = "Tự Động Trang Bị", ["Instant Teleport"] = "Dịch Chuyển Tức Thì"}
 local function lgp()
 	for _, T in gw.Tabs do
 		if T.Name == "Status" then continue end
@@ -7107,12 +7485,133 @@ ts:Dropdown({Name = "Select Language", Options = {"Vietnamese", "English"}, Defa
 	lgv.v = v == "Vietnamese"
 	lgp()
 end})
+if eo then
+	ts:Dropdown({Name = "Rod Skin", Options = eo[1][1], Default = "Default", Flag = "es", Callback = function(v) U.ep("RodSkinId", eo[1][2][v]) end})
+	ts:Dropdown({Name = "Aura", Options = eo[2][1], Default = "Default", Flag = "ea", Callback = function(v) U.ep("AuraCatalogId", eo[2][2][v]) end})
+end
+ts:Section({Name = "Config"})
+ts:Button({Name = "Self Check", Callback = function()
+	-- Kiểm tra sức khỏe script, không đổi trạng thái game (chỉ ghi/xóa một file tạm).
+	local pass, warn, fail = 0, 0, 0
+	local function report(level, text)
+		if level == "OK" then pass += 1 elseif level == "WARN" then warn += 1 else fail += 1 end
+		zx(`[SelfCheck] {level}: {text}`)
+	end
+	report("OK", `Version {(getgenv and getgenv() or _G).__FmVersion}`)
+	local ctl = {"FishingController", "IslandRegionController", "PlayerDataV2Controller", "QuestController", "RaidController", "SellController"}
+	local miss = {}
+	for _, n in ctl do
+		local ok, v = pcall(function() return rv[n] end)
+		if not ok or v == nil then table.insert(miss, n) end
+	end
+	if #miss == 0 then report("OK", `Controllers { #ctl }/{ #ctl }`) else report("FAIL", `Controllers Missing: {table.concat(miss, ", ")} (Game May Have Updated)`) end
+	local cfgPath = `Ukoric/Configs/FishingMaster/{lp.Name}.json`
+	local okc, raw = pcall(readfile, cfgPath)
+	local okd, cd = false, nil
+	if okc and type(raw) == "string" then okd, cd = pcall(function() return hs:JSONDecode(raw) end) end
+	if okd and type(cd) == "table" then
+		local n = 0
+		for _ in cd do n += 1 end
+		report("OK", `Config Valid | {n} Keys`)
+	else
+		report("WARN", "Config Missing Or Invalid (Defaults Will Be Used)")
+	end
+	local tmp = "Ukoric/Configs/FishingMaster/SelfCheck.tmp"
+	local okw = pcall(writefile, tmp, "ok")
+	local okr, back = pcall(readfile, tmp)
+	pcall(delfile, tmp)
+	if okw and okr and back == "ok" then report("OK", "File Write/Read") else report("FAIL", "File Write/Read Failed (Executor File Access)") end
+	local hu = L.Flags.hu
+	if type(hu) == "string" and hu:match("^https://discord%.com/api/webhooks/%d+/.+") then
+		report("OK", "Webhook URL Format")
+	elseif type(hu) == "string" and hu ~= "" then
+		report("WARN", "Webhook URL Format Looks Wrong")
+	else
+		report("WARN", "Webhook Not Set")
+	end
+	local okf, fid = pcall(function() return ix[L.Flags.fi] end)
+	if okf and fid then
+		local oku, unlocked = pcall(ul, fid)
+		if oku and unlocked then report("OK", `Farm Island {L.Flags.fi} Unlocked`) else report("WARN", `Farm Island {L.Flags.fi} Locked Or Unknown`) end
+	else
+		report("WARN", "Farm Island Not Selected")
+	end
+	local okp, d = pcall(pd)
+	if okp and type(d) == "table" then
+		local rod = d.Rods and d.Rods[d.RodEquip]
+		local skills = 0
+		for i = 1, 4 do
+			local b = rod and rod.BookSlots and rod.BookSlots[`Slot{i}`]
+			if type(b) == "string" and b ~= "None" and b ~= "" then skills += 1 end
+		end
+		if skills > 0 then report("OK", `Skills Equipped {skills}/4`) else report("FAIL", "No Skill Equipped (Auto Fish Will Stop)") end
+		local fishes = 0
+		for _ in (d.Inventory or {}).Fishes or {} do fishes += 1 end
+		report("OK", `Fish In Bag {fishes}`)
+	else
+		report("FAIL", "Player Data Not Loaded")
+	end
+	local ch = lp.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 then report("OK", `Character Alive | HP {math.floor(hum.Health)}`) else report("WARN", "Character Dead Or Not Spawned") end
+	zx(`[SelfCheck] Done | OK {pass} | Warn {warn} | Fail {fail}`)
+	gw:Notify({Title = "Self Check", Text = `OK {pass} | Warn {warn} | Fail {fail} (Details In Log)`})
+end})
+ts:Button({Name = "Export Profile (No Webhook)", Callback = function()
+	-- Xuất profile từ L.Flags hiện tại, loại webhook URL (hu) và Ping User ID (hp).
+	local prof = {}
+	for k, v in L.Flags do
+		if k ~= "hu" and k ~= "hp" then prof[k] = v end
+	end
+	local ok, text = pcall(function() return hs:JSONEncode(prof) end)
+	if not ok then
+		gw:Notify({Title = "Profile", Text = "Export Failed"})
+		return
+	end
+	local path = `Ukoric/Configs/FishingMaster/{lp.Name}_Profile.json`
+	local okw = pcall(writefile, path, text)
+	local copied = pcall(function()
+		if setclipboard then setclipboard(text) else error("no clipboard") end
+	end)
+	zx(`[Config] Profile Exported (No Webhook/Ping ID): {path}`)
+	gw:Notify({Title = "Profile", Text = okw and (copied and "Exported + Copied (No Webhook)" or "Exported (No Webhook)") or "Export Failed"})
+end})
+ts:Button({Name = "Restore Latest Config Backup", Callback = function()
+	local dir = "Ukoric/Configs/FishingMaster/Backups"
+	local mine = {}
+	pcall(function()
+		for _, p in listfiles(dir) do
+			local name = tostring(p):match("([^/\\]+)$") or ""
+			if name:sub(1, #lp.Name + 1) == lp.Name .. "_" then table.insert(mine, name) end
+		end
+	end)
+	table.sort(mine)
+	local latest = mine[#mine]
+	if not latest then
+		gw:Notify({Title = "Config Backup", Text = "No Backup Found"})
+		return
+	end
+	local ok, raw = pcall(readfile, dir .. "/" .. latest)
+	if not ok or type(raw) ~= "string" then
+		gw:Notify({Title = "Config Backup", Text = "Restore Failed"})
+		return
+	end
+	-- Kiểm tra JSON hợp lệ trước khi ghi đè config hiện tại.
+	local okd, d = pcall(function() return hs:JSONDecode(raw) end)
+	if not okd or type(d) ~= "table" then
+		gw:Notify({Title = "Config Backup", Text = "Backup Invalid, Not Restored"})
+		return
+	end
+	local okw = pcall(writefile, `Ukoric/Configs/FishingMaster/{lp.Name}.json`, raw)
+	zx(`[Config] Backup Restored: {latest} (Restart Script To Apply)`)
+	gw:Notify({Title = "Config Backup", Text = okw and `Restored {latest}, Restart Script` or "Restore Failed"})
+end})
 ts:Section({Name = "Game"})
 ts:Dropdown({Name = "Select Boat", Options = bn, Default = "Truck", Flag = "sb"})
 ts:Toggle({Name = "Safe", Flag = "zy", Callback = function(v) zy.on = v == true end})
 ts:Toggle({Name = "Instant Teleport", Default = true, Flag = "wb", Callback = function(v) wb = v == true end})
 ts:Toggle({Name = "Hidden Fishing", Flag = "hf"})
-ts:Toggle({Name = "Hidden: Lift To Sky While Reeling", Flag = "hl"})
+ts:Toggle({Name = "Hidden: Lift To Sky While Reeling", Flag = "hls"})
 ts:Toggle({Name = "Auto Gear", Default = true, Flag = "ag"})
 ts:Toggle({Name = "Boss Skill Set", Default = true, Flag = "bsk"})
 ts:Button({Name = "Save Current Skills As Boss Set", Callback = function()
@@ -7137,7 +7636,7 @@ ts:Button({Name = "Clear Boss Skill Set", Callback = function()
 	gw:Notify({Title = "Skill Set", Text = "Boss Set Cleared"})
 	zx("[Skill] Boss Set Cleared")
 end})
-ts:Toggle({Name = "Farm Skill Rotation", Flag = "sr"})
+ts:Toggle({Name = "Farm Skill Rotation", Flag = "srt"})
 ts:Dropdown({Name = "Rotation Interval (Min)", Options = {"5", "10", "15", "30"}, Default = "10", Flag = "ri"})
 ts:Toggle({Name = "Reload Script After Rejoin", Default = true, Flag = "rl"})
 ts:TextBox({Name = "Reload Script File Or URL", Placeholder = "FishingMaster.lua", Flag = "rj"})
@@ -7249,8 +7748,45 @@ do
 			if mn > 0 and L.Flags.af == true and f and not f.dn and f.st == "Running" and os.clock() - H.beat > math.max(mn, 3) * 60 then
 				H.beat = os.clock()
 				H.n.wd += 1
+				-- (v1.31.0) Phân loại nguyên nhân kẹt từ dòng hoạt động cuối + trạng thái hiện tại, chụp snapshot trước khi restart.
+				local last = H.last or "(no activity log)"
+				local cause = "Unknown"
+				local rules = {
+					{"Travel", {"[Warp]", "[Travel]", "[Boat]", "Sail", "Fast Travel"}},
+					{"Boss", {"[Boss]", "[IslandBoss]", "[Rainbow]"}},
+					{"Quest", {"[Quest]", "[Daily]", "[HardQuest]", "Quest Waiting"}},
+					{"Sell", {"[Sell]"}},
+					{"Gacha", {"[Gacha]", "Roll"}},
+					{"Rest", {"[Rest]"}},
+					{"Safe", {"[Safe]", "[Rejoin]", "Hop"}},
+					{"Fishing", {"Bite", "[Fish]", "[Hidden]", "Cast"}},
+					{"Error", {"[Error]"}},
+				}
+				for _, r in rules do
+					local hit = false
+					for _, k in r[2] do
+						if last:find(k, 1, true) then hit = true; break end
+					end
+					if hit then cause = r[1]; break end
+				end
+				local isl, pos, quest = "?", "?", "?"
+				pcall(function() isl = ic() end)
+				pcall(function()
+					local _, root = lc()
+					if root then pos = `{math.floor(root.Position.X)}, {math.floor(root.Position.Y)}, {math.floor(root.Position.Z)}` end
+				end)
+				pcall(function() quest = ((pd().Quest or {}).Current or {}).Id or "" end)
+				local flags = {}
+				if f.bu then table.insert(flags, "AtBoss") end
+				if f.bb then table.insert(flags, "OnBoat") end
+				if f.hm then table.insert(flags, "HomeNotRestored") end
+				if f.ir then table.insert(flags, "InRaid") end
+				if f.fvr then table.insert(flags, "Resting") end
+				local snap = `Island {isl ~= "" and isl or "Sea"} | Pos {pos} | State {f.st} | Target {f.tg or "None"} | Quest {quest ~= "" and quest or "None"} | Flags {#flags > 0 and table.concat(flags, ",") or "None"}`
 				zx(`[Watchdog] No Activity For {mn} min, Restarting Auto Fish (#{H.n.wd})`, true)
-				H.send("Watchdog", "Watchdog Restart", `No activity for {mn} min. Restarting Auto Fish (#{H.n.wd}).`, 16753920, true, "wd", 60)
+				zx(`[Watchdog] Cause: {cause} | {snap} | Last Activity: {last:sub(1, 220)}`, true)
+				if H.lastErr and H.lastErr ~= last then zx(`[Watchdog] Last Error: {H.lastErr:sub(1, 220)}`, true) end
+				H.send("Watchdog", "Watchdog Restart", `No activity for {mn} min. Restarting Auto Fish (#{H.n.wd}).\nCause: **{cause}**\n{snap}\nLast: {last:sub(1, 300)}`, 16753920, true, "wd", 60)
 				task.spawn(fs)
 			end
 		end
@@ -7492,9 +8028,10 @@ do
 end
 
 lgp()
+zx(`[Config] Sell Rarity = {type(L.Flags.sr) == "table" and #L.Flags.sr > 0 and table.concat(L.Flags.sr, ", ") or "None"} | Auto Sell = {L.Flags.as == true and "On" or "Off"} | Farm Skill Rotation = {L.Flags.srt == true and "On" or "Off"} | Hidden Lift = {L.Flags.hls == true and "On" or "Off"} | Auto Log Report = {tonumber(L.Flags.hl) or 0} min`)
 gr = true
 do
-	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"am", "Auto All (One Button)"}, {"fp", "Auto Full (Newbie To Endgame)"}, {"ib", "Auto Island Boss"}, {"hq", "Auto Island Quest (Hard)"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
+	local zc, fn = {}, {{"af", "Auto Fish"}, {"ab", "Auto Boss"}, {"am", "Auto All (One Button)"}, {"fp", "Auto Full (Newbie To Endgame)"}, {"ib", "Auto Island Boss"}, {"hq", "Auto Island Quest (Hard)"}, {"rw", "Auto Rainbow Boss"}, {"tk", "Auto Raid"}, {"rt", "Select Raid"}, {"fi", "Farm Island"}, {"qs", "Rod Quest"}, {"qa", "Auto Rod Quest"}, {"ks", "Skill Quest"}, {"ka", "Auto Skill Quest"}, {"au", "Auto Newest Island"}, {"dq", "Auto Daily Quest"}, {"ys", "Soul Quest"}, {"ya", "Auto Soul Quest"}, {"sr", "Sell Rarity"}, {"as", "Auto Sell"}, {"ur", "Unit Delete Rarity"}, {"ua", "Auto Delete Unit"}, {"xr", "Aura Delete Rarity"}, {"xa", "Auto Delete Aura"}, {"gk", "Gacha"}, {"gr", "Roll"}, {"gs", "Auto Roll"}, {"mm", "Market Skills"}, {"ma", "Auto Buy Skill Market"}, {"rd", "Rod"}, {"rb", "Auto Buy Rod"}, {"si", "Island"}, {"ai", "Auto Island"}, {"sv", "NPC"}, {"tv", "Teleport To NPC"}, {"es", "Rod Skin"}, {"ea", "Aura"}, {"sb", "Boat"}, {"zy", "Safe"}, {"wb", "Instant Teleport"}, {"hf", "Hidden Fishing"}, {"hls", "Hidden Lift"}, {"srt", "Farm Skill Rotation"}, {"ag", "Auto Gear"}, {"lg", "Language"}}
 	ge.__FmCw = zc
 	task.spawn(function()
 		local lv, nx = {}, 0
