@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.42.5 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.42.5"
+-- Version: v1.43.0 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.43.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7066,7 +7066,13 @@ tz:Button({Name = "Check Leaderboards", Callback = function()
 		end
 		seen[v] = nil
 	end
+	-- (v1.43.0) Đọc LeaderboardController qua rv (trạng thái đang chạy của game)
+	pcall(function()
+		local lc = rv.LeaderboardController
+		if lc then dump("LeaderboardController", lc, 0, {}) else add("LeaderboardController: not in rv") end
+	end)
 	local targets = {
+		{"LeaderboardControllerModule", rs:FindFirstChild("Controllers") and rs.Controllers:FindFirstChild("LeaderboardController")},
 		{"LeaderboardConfig", rs:FindFirstChild("Data") and rs.Data:FindFirstChild("Config") and rs.Data.Config:FindFirstChild("LeaderboardConfig")},
 		{"LeaderboardPackets", rs:FindFirstChild("Data") and rs.Data:FindFirstChild("Packets") and rs.Data.Packets:FindFirstChild("LeaderboardPackets")},
 		{"Leaderstat", rs:FindFirstChild("Shared") and rs.Shared:FindFirstChild("Modules") and rs.Shared.Modules:FindFirstChild("Leaderstat")},
