@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.41.0 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.41.0"
+-- Version: v1.41.1 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.41.1"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -6978,6 +6978,7 @@ task.spawn(function()
 			local st = (H.status and H.status(false) or ""):gsub("%*%*", "")
 			isl2:Set(`Island: {isl ~= "" and isl or "Sea"}\nLast activity ({ago}s ago): {act}\n{st}`)
 		end)
+		if not okis then isl2:Set(`Idle Status Error: {tostring(erris):sub(1, 160)}`) end
 	end
 end)
 tz:Section({Name = "Island Quest"})
@@ -7028,6 +7029,7 @@ task.spawn(function()
 			end
 			pityLb:Set(table.concat(out, "\n"))
 		end)
+		if not okpt then pityLb:Set(`Pity Error: {tostring(errpt):sub(1, 160)}`) end
 	end
 end)
 tz:Section({Name = "Gacha Rates"})
@@ -8807,19 +8809,19 @@ function U.iq()
 			U.iql:Set(table.concat(t, "\n"))
 		end
 		local ok2, r2 = cx(rd, "qs")
-		if ok2 then rql:Set(rs(r2, rb)) end
+		if ok2 then rql:Set(rs(r2, rb)) else rql:Set(`Error: {tostring(r2):sub(1, 160)}`) end
 		local ok5, r5 = cx(rd, "ks")
-		if ok5 then sql:Set(rs(r5, klb, "Skill")) end
+		if ok5 then sql:Set(rs(r5, klb, "Skill")) else sql:Set(`Error: {tostring(r5):sub(1, 160)}`) end
 		local ok4, r4 = cx(yd)
-		if ok4 and r4 then yql:Set(yr(r4, ylb)) end
+		if ok4 and r4 then yql:Set(yr(r4, ylb)) elseif not ok4 then yql:Set(`Error: {tostring(r4):sub(1, 160)}`) end
 		local ok7, r7 = cx(bd)
-		if ok7 and r7 then fql.b:Set(r7) end
+		if ok7 and r7 then fql.b:Set(r7) elseif not ok7 then fql.b:Set(`Error: {tostring(r7):sub(1, 160)}`) end
 		local ok8, r8 = cx(rq2)
-		if ok8 and r8 then fql.r:Set(r8) end
+		if ok8 and r8 then fql.r:Set(r8) elseif not ok8 then fql.r:Set(`Error: {tostring(r8):sub(1, 160)}`) end
 		local ok9, r9 = cx(rt2)
-		if ok9 and r9 then fql.gr:Set(r9) end
+		if ok9 and r9 then fql.gr:Set(r9) elseif not ok9 then fql.gr:Set(`Error: {tostring(r9):sub(1, 160)}`) end
 		local ok10, r10 = cx(gh2)
-		if ok10 and r10 then fql.gh:Set(r10) end
+		if ok10 and r10 then fql.gh:Set(r10) elseif not ok10 then fql.gh:Set(`Error: {tostring(r10):sub(1, 160)}`) end
 		task.wait(1)
 	end
 end
