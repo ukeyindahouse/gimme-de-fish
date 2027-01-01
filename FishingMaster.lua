@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.37.2 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.37.2"
+-- Version: v1.38.0 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.38.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -6965,6 +6965,21 @@ ge.__FmAS = gt:Toggle({Name = "Auto Sell", Flag = "as"})
 gt:Toggle({Name = "Keep Quest Fish", Default = true, Flag = "pq"})
 
 local tz, qtx = gw:Tab({Name = "Status", Icon = "trophy"}), `Iq{game:GetService("HttpService"):GenerateGUID(false)}`
+-- (v1.38.0) Bảng trạng thái treo máy: cập nhật 5 giây/lần, liếc là biết đang làm gì
+tz:Section({Name = "Idle Status"})
+local isl2 = tz:Label({Text = "Loading..."})
+task.spawn(function()
+	while task.wait(5) do
+		pcall(function()
+			local isl = ""
+			pcall(function() isl = ic() end)
+			local act = H.last and H.last:sub(1, 90) or "(no activity yet)"
+			local ago = H.lastAt and math.max(0, math.floor(os.clock() - H.lastAt)) or 0
+			local st = (H.status and H.status(false) or ""):gsub("%*%*", "")
+			isl2:Set(`Island: {isl ~= "" and isl or "Sea"}\nLast activity ({ago}s ago): {act}\n{st}`)
+		end)
+	end
+end)
 tz:Section({Name = "Island Quest"})
 U.iql = tz:Label({Text = qtx})
 local rtx = `Rq{game:GetService("HttpService"):GenerateGUID(false)}`
