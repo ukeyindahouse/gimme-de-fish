@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.45.2 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.45.2"
+-- Version: v1.45.3 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.45.3"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -92,6 +92,7 @@ local function zx(t, nw)
 		la[1], la[3] = ts, la[3] + 1
 	else
 		table.insert(g.pq, {ts, m, 1})
+		while #g.pq > 2000 do table.remove(g.pq, 1) end
 	end
 	local function wr()
 		g.dt = false
@@ -6362,7 +6363,7 @@ function U.gl(j)
 	-- (v1.45.0) Tự dừng khi chạm pity: pity reset/giảm sau lượt roll là đã chạm mốc
 	local function pitySnap()
 		local d = pd() or {}
-		local gd = L.Flags.gk == "Aura" and d.AuraGacha or gm[L.Flags.gk] and d.CrateGacha or d.SkillGacha
+		local gd = L.Flags.gk == "Unit" and nil or L.Flags.gk == "Aura" and d.AuraGacha or gm[L.Flags.gk] and d.CrateGacha or d.SkillGacha
 		local pp = type(gd) == "table" and gd.Pity or nil
 		local vals = {}
 		local function walk(v, path)
@@ -7084,7 +7085,10 @@ tz:Button({Name = "Check Leaderboards", Callback = function()
 		add(`Own Stats: {#stats > 0 and table.concat(stats, " | ") or "None Found"}`)
 	end
 	-- (v1.41.0) Đọc sâu LeaderboardConfig/Packets/Leaderstat ngay trong nút này
+	local dn = 0
 	local function dump(name, v, depth, seen)
+		dn += 1
+		if dn > 300 then if dn == 301 then add("(dump truncated at 300 lines)") end return end
 		if type(v) ~= "table" then add(`{name} = {tostring(v):sub(1, 100)}`) return end
 		if seen[v] then return end
 		seen[v] = true
@@ -7762,6 +7766,7 @@ ts:Toggle({Name = "Reload Script After Rejoin", Default = true, Flag = "rl"})
 ts:TextBox({Name = "Reload Script File Or URL", Placeholder = "FishingMaster.lua", Flag = "rj"})
 -- Nạp lại script sau khi rejoin / hop server (v1.13.0): dùng queue_on_teleport (executor không cần autoexec).
 -- Nguồn: ô "Reload Script File Or URL" (mặc định FishingMaster.lua trong thư mục workspace của executor). Gọi qua getgenv().__FmQueue().
+ge.__FmQd = nil
 ge.__FmQueue = function()
 	if ge.__FmQd then return true end
 	if L.Flags.rl == false then return nil, "Reload Off" end
@@ -7805,13 +7810,13 @@ ge.__FmJ = gv.ErrorMessageChanged:Connect(function(m)
 		zx(`[Rejoin] Ignored During Hop: {m}`, true)
 		return
 	end
-	jr = true
 	local ok, c = pcall(function() return gv:GetErrorCode() end)
 	local cv = ok and typeof(c) == "EnumItem" and c.Value or "?"
 	if ok and (c == Enum.ConnectionError.DisconnectEvicted or c == Enum.ConnectionError.DisconnectDuplicatePlayer) then
 		zx(`[Rejoin] Skipped, Same Account Elsewhere ({cv}): {m}`, true)
 		return
 	end
+	jr = true
 	zx(`[Rejoin] Kicked ({cv}): {m}`, true)
 	task.spawn(function()
 		pcall(ge.__FmQueue)
