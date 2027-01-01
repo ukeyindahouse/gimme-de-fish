@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.41.1 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.41.1"
+-- Version: v1.42.0 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.42.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -8786,44 +8786,48 @@ function U.iq()
 		table.insert(t, 1, lb and `<b>{head}</b>` or head)
 		return table.concat(t, "\n")
 	end
-	while ge.__FmQ == tk do
-		local ok, r = cx(dt)
-		if ok and r then
-			local t = {r[1] and `Next Island: {r[1]}{r[3] and " (Accepted)" or ""}` or (function()
-				local okn, txt = pcall(function()
-					local d, bi, bl = pd(), nil, nil
-					for id in md("Data", "Config", "IslandConfig") do
-						local rl = type(id) == "string" and U.il(id)
-						if rl and not ul(id) and (not bl or rl < bl) then bi, bl = id, rl end
-					end
-					return bi and `Next Island: {bi} (Needs Level {bl}, Now {math.floor(tonumber(d and d.Level) or 0)})` or nil
+	-- (v1.42.0) Mỗi dòng Status chạy độc lập: một hàm treo không chặn các dòng còn lại
+	local function upd(fn, apply, label, ...)
+		local args = table.pack(...)
+		task.spawn(function()
+			while ge.__FmQ == tk do
+				local done, ok, r
+				task.spawn(function()
+					ok, r = cx(fn, table.unpack(args, 1, args.n))
+					done = true
 				end)
-				return okn and txt or "All Islands Unlocked"
-			end)()}
-			if lb then t[1] = `<b>{t[1]}</b>` end
-			for _, v in r[2] or {} do
-				local x = `{v[1]}: {nf(v[2])} / {nf(v[3])}`
-				local hn = v[4] and (lb and ` <font color="#96938C">- {v[4]}</font>` or ` - {v[4]}`) or ""
-				table.insert(t, (lb and `<font color="#{v[2] >= v[3] and "78C882" or "D66A5E"}">{x}</font>` or x) .. hn)
+				local t0 = os.clock()
+				while not done and os.clock() - t0 < 5 do task.wait(0.1) end
+				if not done then
+					label:Set("Timed out (5s) - see log")
+				elseif ok then
+					local oka, erra = pcall(apply, r)
+					if not oka then label:Set(`Error: {tostring(erra):sub(1, 160)}`) end
+				else
+					label:Set(`Error: {tostring(r):sub(1, 160)}`)
+				end
+				task.wait(2)
 			end
-			U.iql:Set(table.concat(t, "\n"))
-		end
-		local ok2, r2 = cx(rd, "qs")
-		if ok2 then rql:Set(rs(r2, rb)) else rql:Set(`Error: {tostring(r2):sub(1, 160)}`) end
-		local ok5, r5 = cx(rd, "ks")
-		if ok5 then sql:Set(rs(r5, klb, "Skill")) else sql:Set(`Error: {tostring(r5):sub(1, 160)}`) end
-		local ok4, r4 = cx(yd)
-		if ok4 and r4 then yql:Set(yr(r4, ylb)) elseif not ok4 then yql:Set(`Error: {tostring(r4):sub(1, 160)}`) end
-		local ok7, r7 = cx(bd)
-		if ok7 and r7 then fql.b:Set(r7) elseif not ok7 then fql.b:Set(`Error: {tostring(r7):sub(1, 160)}`) end
-		local ok8, r8 = cx(rq2)
-		if ok8 and r8 then fql.r:Set(r8) elseif not ok8 then fql.r:Set(`Error: {tostring(r8):sub(1, 160)}`) end
-		local ok9, r9 = cx(rt2)
-		if ok9 and r9 then fql.gr:Set(r9) elseif not ok9 then fql.gr:Set(`Error: {tostring(r9):sub(1, 160)}`) end
-		local ok10, r10 = cx(gh2)
-		if ok10 and r10 then fql.gh:Set(r10) elseif not ok10 then fql.gh:Set(`Error: {tostring(r10):sub(1, 160)}`) end
-		task.wait(1)
+		end)
 	end
+	upd(dt, function(r)
+		if not r then return end
+		local t = {r[1] and `Next Island: {r[1]}{r[3] and " (Accepted)" or ""}` or "All Islands Unlocked"}
+		if lb then t[1] = `<b>{t[1]}</b>` end
+		for _, v in r[2] or {} do
+			local x = `{v[1]}: {nf(v[2])} / {nf(v[3])}`
+			local hn = v[4] and (lb and ` <font color="#96938C">- {v[4]}</font>` or ` - {v[4]}`) or ""
+			table.insert(t, (lb and `<font color="#{v[2] >= v[3] and "78C882" or "D66A5E"}">{x}</font>` or x) .. hn)
+		end
+		U.iql:Set(table.concat(t, "\n"))
+	end, U.iql)
+	upd(rd, function(r2) rql:Set(rs(r2, rb)) end, rql, "qs")
+	upd(rd, function(r5) sql:Set(rs(r5, klb, "Skill")) end, sql, "ks")
+	upd(yd, function(r4) if r4 then yql:Set(yr(r4, ylb)) end end, yql)
+	upd(bd, function(r7) if r7 then fql.b:Set(r7) end end, fql.b)
+	upd(rq2, function(r8) if r8 then fql.r:Set(r8) end end, fql.r)
+	upd(rt2, function(r9) if r9 then fql.gr:Set(r9) end end, fql.gr)
+	upd(gh2, function(r10) if r10 then fql.gh:Set(r10) end end, fql.gh)
 end
 
 task.spawn(U.iq)
