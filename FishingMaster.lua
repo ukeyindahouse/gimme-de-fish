@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.42.4 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.42.4"
+-- Version: v1.42.5 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.42.5"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -8788,9 +8788,10 @@ function U.iq()
 	upd(function()
 		local isl = ""
 		pcall(function() isl = ic() end)
-		local act = H.last and H.last:sub(1, 90) or "(no activity yet)"
-		local ago = H.lastAt and math.max(0, math.floor(os.clock() - H.lastAt)) or 0
-		local st = (H.status and H.status(false) or ""):gsub("%*%*", "")
+		local Hk = getgenv().__FmHook or {}
+		local act = Hk.last and Hk.last:sub(1, 90) or "(no activity yet)"
+		local ago = Hk.lastAt and math.max(0, math.floor(os.clock() - Hk.lastAt)) or 0
+		local st = (Hk.status and Hk.status(false) or ""):gsub("%*%*", "")
 		return `Island: {isl ~= "" and isl or "Sea"}\nLast activity ({ago}s ago): {act}\n{st}`
 	end, function(r) if r then fql.idle:Set(r) end end, fql.idle)
 	upd(function()
