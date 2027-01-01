@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.39.0 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.39.0"
+-- Version: v1.39.1 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.39.1"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7005,6 +7005,8 @@ fql.gh = tz:Label({Text = "Loading..."})
 tz:Section({Name = "Leaderboards"})
 fql.lb = tz:Label({Text = "Press Check Leaderboards"})
 tz:Button({Name = "Check Leaderboards", Callback = function()
+	gw:Notify({Title = "Leaderboards", Text = "Scanning..."})
+	local okb, errb = pcall(function()
 	-- (v1.36.0) Quét nguồn bảng xếp hạng của game: leaderstats, module/controller tên
 	-- Leaderboard/Ranking, và nhãn GUI chứa Rank/Top. Script chưa từng đọc dữ liệu này
 	-- nên bản đầu ghi log [Rank] để xác định đúng nguồn, rồi mới hiện hạng chính xác.
@@ -7062,6 +7064,8 @@ tz:Button({Name = "Check Leaderboards", Callback = function()
 	end
 	fql.lb:Set(table.concat(lines, "\n"))
 	gw:Notify({Title = "Leaderboards", Text = `Scan Done: {found} Modules, {gui} GUI Labels (Details In Log)`})
+	end)
+	if not okb then zx(`[Rank] Error: {tostring(errb)}`, true) gw:Notify({Title = "Leaderboards", Text = `Error: {tostring(errb):sub(1, 120)}`}) end
 end})
 tz:Button({Name = "Probe Variables", Callback = function()
 	-- (v1.37.0) Dò biến sâu để tìm đúng nguồn bảng xếp hạng: cấu trúc PlayerData
@@ -7543,6 +7547,8 @@ if eo then
 end
 ts:Section({Name = "Config"})
 ts:Button({Name = "Self Check", Callback = function()
+	gw:Notify({Title = "Self Check", Text = "Running..."})
+	local okb, errb = pcall(function()
 	-- Kiểm tra sức khỏe script, không đổi trạng thái game (chỉ ghi/xóa một file tạm).
 	local pass, warn, fail = 0, 0, 0
 	local function report(level, text)
@@ -7608,6 +7614,8 @@ ts:Button({Name = "Self Check", Callback = function()
 	if hum and hum.Health > 0 then report("OK", `Character Alive | HP {math.floor(hum.Health)}`) else report("WARN", "Character Dead Or Not Spawned") end
 	zx(`[SelfCheck] Done | OK {pass} | Warn {warn} | Fail {fail}`)
 	gw:Notify({Title = "Self Check", Text = `OK {pass} | Warn {warn} | Fail {fail} (Details In Log)`})
+	end)
+	if not okb then zx(`[SelfCheck] Error: {tostring(errb)}`, true) gw:Notify({Title = "Self Check", Text = `Error: {tostring(errb):sub(1, 120)}`}) end
 end})
 ts:Button({Name = "Export Profile (No Webhook)", Callback = function()
 	-- Xuất profile từ L.Flags hiện tại, loại webhook URL (hu) và Ping User ID (hp).
