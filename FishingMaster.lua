@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.43.0 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.43.0"
+-- Version: v1.45.0 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.45.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -4994,7 +4994,7 @@ do
 			if type(cd.hl) == "boolean" and cd.hls == nil then cd.hls, cd.hl = cd.hl, nil; table.insert(fixed, "hl->hls") end
 			local spec = {
 				table = {"ys", "sr", "ur", "xr", "mm", "hg", "hv"},
-				boolean = {"af", "ab", "ib", "hq", "dr", "am", "lz", "fp", "fr", "fv", "au", "dq", "rw", "tk", "tc", "qa", "ka", "ya", "as", "pq", "ua", "xa", "gs", "ma", "rb", "ai", "tv", "zy", "wb", "hf", "hls", "ag", "bsk", "srt", "rl"},
+				boolean = {"af", "ab", "ib", "hq", "dr", "am", "lz", "fp", "fr", "fv", "au", "dq", "rw", "tk", "tc", "qa", "ka", "ya", "as", "pq", "ua", "xa", "gs", "gp", "ma", "rb", "ai", "tv", "zy", "wb", "hf", "hls", "ag", "bsk", "srt", "rl"},
 				string = {"fi", "ip", "rt", "qs", "ks", "gk", "gr", "gt", "gi", "gv", "gn", "rd", "si", "sv", "es", "ea", "lg", "sb", "ri", "rj", "hu", "hp", "hr", "hm", "hw", "hl"},
 			}
 			for _, k in spec.table do
@@ -6359,6 +6359,26 @@ function U.gl(j)
 	local RK = {Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythical = 6, Divine = 7}
 	local sc = rv.SkillGachaController
 	local function on() return j.st == "Running" and ge.__FmGT == j.tk and L.Flags.gs == true end
+	-- (v1.45.0) Tự dừng khi chạm pity: pity reset/giảm sau lượt roll là đã chạm mốc
+	local function pitySnap()
+		local d = pd() or {}
+		local gd = L.Flags.gk == "Aura" and d.AuraGacha or gm[L.Flags.gk] and d.CrateGacha or d.SkillGacha
+		local pp = type(gd) == "table" and gd.Pity or nil
+		local vals = {}
+		local function walk(v, path)
+			if type(v) == "table" then for k2, x in v do walk(x, `{path}.{tostring(k2)}`) end
+			elseif type(v) == "number" then vals[path] = v end
+		end
+		if type(pp) == "table" then walk(pp, "Pity") end
+		return vals
+	end
+	local function pityHit(before, after)
+		for path, v in before do
+			local a = after[path]
+			if a and a < v then return path, v, a end
+		end
+		return nil
+	end
 	while on() do
 		local k, cr = L.Flags.gr == "x10" and 10 or 1, gm[L.Flags.gk]
 		local mx, rsv = math.floor(tonumber(L.Flags.gn) or 0), tonumber(L.Flags.gv) or 0
@@ -6418,6 +6438,7 @@ function U.gl(j)
 			if mx > 0 and (j.n or 0) >= mx then break end
 			if mx > 0 and mx - (j.n or 0) < k then break end
 			if rs() then break end
+			local pityBefore = L.Flags.gp and pitySnap() or nil
 			local rc = ut or not (cc or ag) and sc
 			if rc then rc._requestId = (tonumber(rc._requestId) or 0) + 1 end
 			r = cc and rv.CrateGachaController.OpenPacket:Fire(cr, k) or ag and rv.AuraGachaController.Pull:Fire(k) or ut and ut.Pull:Fire(k, ut._requestId) or not (cc or ag or ut) and sc.Pull:Fire("Coin", k, sc._requestId)
@@ -6449,6 +6470,15 @@ function U.gl(j)
 				task.wait(0.6)
 				j.why = `Auto Roll Stopped: Got {hit}`
 				return
+			end
+			if pityBefore then
+				local path, bv, av = pityHit(pityBefore, pitySnap())
+				if path then
+					j.bz = false
+					task.wait(0.6)
+					j.why = `Auto Roll Stopped: Pity Reached ({path} {bv} -> {av})`
+					return
+				end
 			end
 			task.wait(1)
 			if not ca() then break end
@@ -7280,6 +7310,7 @@ gs = tq:Toggle({Name = "Auto Roll", Flag = "gs", Callback = function(v)
 		if ge.__FmG then ge.__FmG.st = "Stopped" end
 	end
 end})
+tq:Toggle({Name = "Stop At Pity", Flag = "gp"})
 tq:Dropdown({Name = "Stop At Rarity", Options = {"Off", "Rare", "Epic", "Legendary", "Mythical", "Divine"}, Default = "Off", Flag = "gt"})
 tq:TextBox({Name = "Stop At Item (name or id)", Placeholder = "e.g. dragon", Flag = "gi"})
 tq:TextBox({Name = "Keep Currency (stop below)", Placeholder = "0 = off", Flag = "gv"})
@@ -8801,27 +8832,51 @@ function U.iq()
 		return `Island: {isl ~= "" and isl or "Sea"}\nLast activity ({ago}s ago): {act}\n{st}`
 	end, function(r) if r then fql.idle:Set(r) end end, fql.idle)
 	upd(function()
+		-- (v1.44.0) Số lượt roll hiện tại / mốc pity của game
 		local d = pd() or {}
-		local out = {}
-		for _, g in {{"Aura", d.AuraGacha}, {"Skill", d.SkillGacha}, {"Crate", d.CrateGacha}} do
-			local pp = type(g[2]) == "table" and g[2].Pity or nil
-			if type(pp) == "table" then
-				local parts = {}
-				for k, v in pp do
-					if type(v) == "table" then
-						local sub = {}
-						for k2, v2 in v do if type(v2) ~= "table" then table.insert(sub, `{tostring(k2)}={tostring(v2)}`) end end
-						table.sort(sub)
-						table.insert(parts, `{tostring(k)}: {table.concat(sub, ", ")}`)
-					else
-						table.insert(parts, `{tostring(k)}={tostring(v)}`)
+		local RS = game:GetService("ReplicatedStorage")
+		local function cfgPity(want)
+			local found = {}
+			pcall(function()
+				for _, m in RS.Data.Config:GetChildren() do
+					local n = m.Name:lower()
+					if m:IsA("ModuleScript") and n:find("gacha") and n:find(want) then
+						local ok2, t = pcall(require, m)
+						if ok2 and type(t) == "table" then
+							local function scan(v, path, depth)
+								for k2, x in v do
+									if type(x) == "table" then
+										if depth > 0 then scan(x, `{path}{k2}.`, depth - 1) end
+									elseif type(x) == "number" and tostring(k2):lower():find("pity") then
+										found[#found + 1] = `{path}{k2}={x}`
+									end
+								end
+							end
+							scan(t, "", 3)
+						end
 					end
 				end
-				table.sort(parts)
-				table.insert(out, `{g[1]} Pity: {#parts > 0 and table.concat(parts, " | ") or "(empty)"}`)
-			else
-				table.insert(out, `{g[1]} Pity: (no data)`)
+			end)
+			return found
+		end
+		local out = {}
+		for _, g in {{"Aura", d.AuraGacha, "aura"}, {"Skill", d.SkillGacha, "skill"}, {"Crate", d.CrateGacha, "crate"}} do
+			local gd = type(g[2]) == "table" and g[2] or {}
+			local pp = type(gd.Pity) == "table" and gd.Pity or {}
+			local parts = {}
+			for k, v in pp do
+				if type(v) == "table" then
+					local sub = {}
+					for k2, v2 in v do if type(v2) ~= "table" then table.insert(sub, `{tostring(k2)}={tostring(v2)}`) end end
+					table.sort(sub)
+					table.insert(parts, `{tostring(k)}: {table.concat(sub, ", ")}`)
+				else
+					table.insert(parts, `{tostring(k)}={tostring(v)}`)
+				end
 			end
+			table.sort(parts)
+			local cp = cfgPity(g[3])
+			table.insert(out, `{g[1]} Rolls/Pity: Credits={tostring(gd.Credits)} | Current {table.concat(parts, " | ")} | Game Pity { #cp > 0 and table.concat(cp, ", ") or "(not in config)"}`)
 		end
 		return table.concat(out, "\n")
 	end, function(r) if r then fql.pity:Set(r) end end, fql.pity)
