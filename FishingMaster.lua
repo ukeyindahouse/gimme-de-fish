@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.37.1 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.37.1"
+-- Version: v1.37.2 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.37.2"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7078,7 +7078,7 @@ tz:Button({Name = "Probe Variables", Callback = function()
 					if n <= 40 then table.insert(sub, `{tostring(k2)}:{type(v2)}`) end
 				end
 				table.sort(sub)
-				add(`{k}: table[{n}] {{ {table.concat(sub, ", ")} }}`)
+				add(`{k}: table[{n}] \{ {table.concat(sub, ", ")} \}`)
 			else
 				add(`{k}: {type(v)} = {tostring(v):sub(1, 60)}`)
 			end
