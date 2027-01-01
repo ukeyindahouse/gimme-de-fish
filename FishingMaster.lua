@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.45.1 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.45.1"
+-- Version: v1.45.2 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.45.2"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7063,7 +7063,7 @@ tz:Button({Name = "Check Leaderboards", Callback = function()
 				local low = t:lower()
 				if low:find("leaderboard", 1, true) or low:find("ranking", 1, true) or t:match("#%d+") or low:match("top %d+") then
 					gui += 1
-					if gui <= 30 then add(`GUI {x.Name}: {t:sub(1, 120)}`) end
+					if gui <= 3 then add(`GUI {x.Name}: {t:sub(1, 120)}`) end
 				end
 			end
 		end
