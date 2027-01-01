@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.40.0 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.40.0"
+-- Version: v1.41.0 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.41.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7093,6 +7093,38 @@ tz:Button({Name = "Check Leaderboards", Callback = function()
 		end
 		table.sort(stats)
 		add(`Own Stats: {#stats > 0 and table.concat(stats, " | ") or "None Found"}`)
+	end
+	-- (v1.41.0) Đọc sâu LeaderboardConfig/Packets/Leaderstat ngay trong nút này
+	local function dump(name, v, depth, seen)
+		if type(v) ~= "table" then add(`{name} = {tostring(v):sub(1, 100)}`) return end
+		if seen[v] then return end
+		seen[v] = true
+		local n = 0
+		for k, x in v do
+			n += 1
+			if n > 40 then add(`{name}: ...`) break end
+			if depth < 3 then dump(`{name}.{tostring(k)}`, x, depth + 1, seen) else add(`{name}.{tostring(k)}: {type(x)}`) end
+		end
+		seen[v] = nil
+	end
+	local targets = {
+		{"LeaderboardConfig", rs:FindFirstChild("Data") and rs.Data:FindFirstChild("Config") and rs.Data.Config:FindFirstChild("LeaderboardConfig")},
+		{"LeaderboardPackets", rs:FindFirstChild("Data") and rs.Data:FindFirstChild("Packets") and rs.Data.Packets:FindFirstChild("LeaderboardPackets")},
+		{"Leaderstat", rs:FindFirstChild("Shared") and rs.Shared:FindFirstChild("Modules") and rs.Shared.Modules:FindFirstChild("Leaderstat")},
+	}
+	for _, t in targets do
+		if t[2] then
+			local ok, v = pcall(require, t[2])
+			if ok then dump(t[1], v, 0, {}) else add(`{t[1]}: require failed {tostring(v):sub(1, 100)}`) end
+		else add(`{t[1]}: not found`) end
+	end
+	-- Tìm dòng chứa tên của mình trong GUI (bảng hạng thường hiện tên + hạng)
+	if pg then
+		for _, x in pg:GetDescendants() do
+			if (x:IsA("TextLabel") or x:IsA("TextButton")) and x.Text and x.Text:find(lp.Name, 1, true) then
+				add(`GUI Own Name: {x:GetFullName()} Text="{x.Text:sub(1, 120)}"`)
+			end
+		end
 	end
 	fql.lb:Set(table.concat(lines, "\n"))
 	gw:Notify({Title = "Leaderboards", Text = `Scan Done: {found} Modules, {gui} GUI Labels (Details In Log)`})
