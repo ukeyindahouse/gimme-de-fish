@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.42.2 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.42.2"
+-- Version: v1.42.3 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.42.3"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -6967,20 +6967,7 @@ gt:Toggle({Name = "Keep Quest Fish", Default = true, Flag = "pq"})
 local tz, qtx = gw:Tab({Name = "Status", Icon = "trophy"}), `Iq{game:GetService("HttpService"):GenerateGUID(false)}`
 -- (v1.38.0) Bảng trạng thái treo máy: cập nhật 5 giây/lần, liếc là biết đang làm gì
 tz:Section({Name = "Idle Status"})
-local isl2 = tz:Label({Text = "Loading..."})
-task.spawn(function()
-	while task.wait(5) do
-		local okis, erris = pcall(function()
-			local isl = ""
-			pcall(function() isl = ic() end)
-			local act = H.last and H.last:sub(1, 90) or "(no activity yet)"
-			local ago = H.lastAt and math.max(0, math.floor(os.clock() - H.lastAt)) or 0
-			local st = (H.status and H.status(false) or ""):gsub("%*%*", "")
-			isl2:Set(`Island: {isl ~= "" and isl or "Sea"}\nLast activity ({ago}s ago): {act}\n{st}`)
-		end)
-		if not okis then isl2:Set(`Idle Status Error: {tostring(erris):sub(1, 160)}`) end
-	end
-end)
+fql.idle = tz:Label({Text = "Loading..."})
 tz:Section({Name = "Island Quest"})
 U.iql = tz:Label({Text = qtx})
 local rtx = `Rq{game:GetService("HttpService"):GenerateGUID(false)}`
@@ -7001,37 +6988,7 @@ fql.rt = `Rq{game:GetService("HttpService"):GenerateGUID(false)}`
 fql.r = tz:Label({Text = fql.rt})
 -- (v1.40.0) Hiện pity gacha đọc từ PlayerData (Aura/Skill/Crate đều có bảng Pity)
 tz:Section({Name = "Gacha Pity"})
-local pityLb = tz:Label({Text = "Loading..."})
-task.spawn(function()
-	while task.wait(10) do
-		local okpt, errpt = pcall(function()
-			local d = pd() or {}
-			local out = {}
-			for _, g in {{"Aura", d.AuraGacha}, {"Skill", d.SkillGacha}, {"Crate", d.CrateGacha}} do
-				local p = type(g[2]) == "table" and g[2].Pity or nil
-				if type(p) == "table" then
-					local parts = {}
-					for k, v in p do
-						if type(v) == "table" then
-							local sub = {}
-							for k2, v2 in v do if type(v2) ~= "table" then table.insert(sub, `{tostring(k2)}={tostring(v2)}`) end end
-							table.sort(sub)
-							table.insert(parts, `{tostring(k)}: {table.concat(sub, ", ")}`)
-						else
-							table.insert(parts, `{tostring(k)}={tostring(v)}`)
-						end
-					end
-					table.sort(parts)
-					table.insert(out, `{g[1]} Pity: {#parts > 0 and table.concat(parts, " | ") or "(empty)"}`)
-				else
-					table.insert(out, `{g[1]} Pity: (no data)`)
-				end
-			end
-			pityLb:Set(table.concat(out, "\n"))
-		end)
-		if not okpt then pityLb:Set(`Pity Error: {tostring(errpt):sub(1, 160)}`) end
-	end
-end)
+fql.pity = tz:Label({Text = "Loading..."})
 tz:Section({Name = "Gacha Rates"})
 fql.gr = tz:Label({Text = "Loading..."})
 tz:Section({Name = "Gacha History"})
@@ -8828,6 +8785,39 @@ function U.iq()
 	upd(rq2, function(r8) if r8 then fql.r:Set(r8) end end, fql.r)
 	upd(rt2, function(r9) if r9 then fql.gr:Set(r9) end end, fql.gr)
 	upd(gh2, function(r10) if r10 then fql.gh:Set(r10) end end, fql.gh)
+	upd(function()
+		local isl = ""
+		pcall(function() isl = ic() end)
+		local act = H.last and H.last:sub(1, 90) or "(no activity yet)"
+		local ago = H.lastAt and math.max(0, math.floor(os.clock() - H.lastAt)) or 0
+		local st = (H.status and H.status(false) or ""):gsub("%*%*", "")
+		return `Island: {isl ~= "" and isl or "Sea"}\nLast activity ({ago}s ago): {act}\n{st}`
+	end, function(r) if r then fql.idle:Set(r) end end, fql.idle)
+	upd(function()
+		local d = pd() or {}
+		local out = {}
+		for _, g in {{"Aura", d.AuraGacha}, {"Skill", d.SkillGacha}, {"Crate", d.CrateGacha}} do
+			local pp = type(g[2]) == "table" and g[2].Pity or nil
+			if type(pp) == "table" then
+				local parts = {}
+				for k, v in pp do
+					if type(v) == "table" then
+						local sub = {}
+						for k2, v2 in v do if type(v2) ~= "table" then table.insert(sub, `{tostring(k2)}={tostring(v2)}`) end end
+						table.sort(sub)
+						table.insert(parts, `{tostring(k)}: {table.concat(sub, ", ")}`)
+					else
+						table.insert(parts, `{tostring(k)}={tostring(v)}`)
+					end
+				end
+				table.sort(parts)
+				table.insert(out, `{g[1]} Pity: {#parts > 0 and table.concat(parts, " | ") or "(empty)"}`)
+			else
+				table.insert(out, `{g[1]} Pity: (no data)`)
+			end
+		end
+		return table.concat(out, "\n")
+	end, function(r) if r then fql.pity:Set(r) end end, fql.pity)
 end
 
 task.spawn(U.iq)
