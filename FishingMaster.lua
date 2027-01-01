@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.38.0 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.38.0"
+-- Version: v1.39.0 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.39.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7152,6 +7152,43 @@ tz:Button({Name = "Probe Variables", Callback = function()
 		end
 	end
 	add(`Total Suspect GUI Objects: {ngui}`)
+	-- (v1.39.0) Dò sâu đúng module đã thấy: LeaderboardConfig/Packets/Leaderstat + Pity
+	add("\n== Deep Dump: Leaderboard + Pity ==")
+	local function dump(name, v, depth, seen)
+		if type(v) ~= "table" then
+			add(`{name} = {tostring(v):sub(1, 100)} ({type(v)})`)
+			return
+		end
+		if seen[v] then add(`{name} = <cycle>`) return end
+		seen[v] = true
+		local n = 0
+		for k, x in v do
+			n += 1
+			if n > 60 then add(`{name}: ... (truncated)`) break end
+			if depth < 3 then dump(`{name}.{tostring(k)}`, x, depth + 1, seen)
+			else add(`{name}.{tostring(k)}: {type(x)}`) end
+		end
+		if n == 0 then add(`{name} = \{\} (empty table)`) end
+		seen[v] = nil
+	end
+	local rs = game:GetService("ReplicatedStorage")
+	local targets = {
+		{"LeaderboardConfig", rs:FindFirstChild("Data") and rs.Data:FindFirstChild("Config") and rs.Data.Config:FindFirstChild("LeaderboardConfig")},
+		{"LeaderboardPackets", rs:FindFirstChild("Data") and rs.Data:FindFirstChild("Packets") and rs.Data.Packets:FindFirstChild("LeaderboardPackets")},
+		{"Leaderstat", rs:FindFirstChild("Shared") and rs.Shared:FindFirstChild("Modules") and rs.Shared.Modules:FindFirstChild("Leaderstat")},
+	}
+	for _, t in targets do
+		if t[2] then
+			local ok, v = pcall(require, t[2])
+			if ok then dump(t[1], v, 0, {}) else add(`{t[1]}: require failed {tostring(v):sub(1, 120)}`) end
+		else
+			add(`{t[1]}: not found`)
+		end
+	end
+	local d2 = pd() or {}
+	for _, k in {"AuraGacha", "SkillGacha", "CrateGacha", "DailyReward", "DailyQuest"} do
+		if d2[k] ~= nil then dump(`PlayerData.{k}`, d2[k], 0, {}) end
+	end
 	add("\n== leaderstats ==")
 	local ls = lp:FindFirstChild("leaderstats")
 	if ls then
