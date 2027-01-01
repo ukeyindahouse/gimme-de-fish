@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.39.1 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.39.1"
+-- Version: v1.40.0 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.40.0"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -6998,6 +6998,38 @@ fql.b = tz:Label({Text = fql.bt})
 tz:Section({Name = "Raid (Today)"})
 fql.rt = `Rq{game:GetService("HttpService"):GenerateGUID(false)}`
 fql.r = tz:Label({Text = fql.rt})
+-- (v1.40.0) Hiện pity gacha đọc từ PlayerData (Aura/Skill/Crate đều có bảng Pity)
+tz:Section({Name = "Gacha Pity"})
+local pityLb = tz:Label({Text = "Loading..."})
+task.spawn(function()
+	while task.wait(10) do
+		pcall(function()
+			local d = pd() or {}
+			local out = {}
+			for _, g in {{"Aura", d.AuraGacha}, {"Skill", d.SkillGacha}, {"Crate", d.CrateGacha}} do
+				local p = type(g[2]) == "table" and g[2].Pity or nil
+				if type(p) == "table" then
+					local parts = {}
+					for k, v in p do
+						if type(v) == "table" then
+							local sub = {}
+							for k2, v2 in v do if type(v2) ~= "table" then table.insert(sub, `{tostring(k2)}={tostring(v2)}`) end end
+							table.sort(sub)
+							table.insert(parts, `{tostring(k)}: {table.concat(sub, ", ")}`)
+						else
+							table.insert(parts, `{tostring(k)}={tostring(v)}`)
+						end
+					end
+					table.sort(parts)
+					table.insert(out, `{g[1]} Pity: {#parts > 0 and table.concat(parts, " | ") or "(empty)"}`)
+				else
+					table.insert(out, `{g[1]} Pity: (no data)`)
+				end
+			end
+			pityLb:Set(table.concat(out, "\n"))
+		end)
+	end
+end)
 tz:Section({Name = "Gacha Rates"})
 fql.gr = tz:Label({Text = "Loading..."})
 tz:Section({Name = "Gacha History"})
