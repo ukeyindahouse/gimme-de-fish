@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.45.3 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.45.3"
+-- Version: v1.45.4 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.45.4"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -264,6 +264,7 @@ do
 	function H.quest(title, detail)
 		H.ql = H.ql or {}
 		H.ql[#H.ql + 1] = `{title}: {tostring(detail)}`
+		while #H.ql > 200 do table.remove(H.ql, 1) end
 		H.send("Quest Done", `Quest Done: {title}`, tostring(detail), 5763719)
 	end
 	-- (v1.16.0) Gợi ý khi cùng một lỗi lặp >= 5 lần: gửi webhook "Error" kèm cách đọc (cooldown 30 phút mỗi loại)
@@ -900,6 +901,7 @@ do
 		local cut = #chunks > 8
 		while #chunks > 8 do table.remove(chunks) end
 		local ok, st = pcall(H.status)
+		while #H.q > 24 do table.remove(H.q, 1) end
 		table.insert(H.q, {"Status " .. tostring(getgenv().__FmVersion or "?"), ok and st or ("Status Error: " .. tostring(st)), 3447003, false})
 		for i, c in chunks do
 			local tail = cut and i == #chunks and "\n...(cắt bớt, xem file _Report.txt)" or ""
@@ -8786,15 +8788,20 @@ function U.iq()
 		return table.concat(t, "\n")
 	end
 	-- (v1.42.0) Mỗi dòng Status chạy độc lập: một hàm treo không chặn các dòng còn lại
+	local updBusy = {}
 	local function upd(fn, apply, label, ...)
 		local args = table.pack(...)
 		task.spawn(function()
 			while ge.__FmQ == tk do
 				local done, ok, r
+				if not updBusy[label] then
+				updBusy[label] = true
 				task.spawn(function()
 					ok, r = cx(fn, table.unpack(args, 1, args.n))
 					done = true
+					updBusy[label] = nil
 				end)
+				end
 				local t0 = os.clock()
 				while not done and os.clock() - t0 < 5 do task.wait(0.1) end
 				if not done then
