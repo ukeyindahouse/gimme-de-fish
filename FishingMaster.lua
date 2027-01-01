@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.42.0 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.42.0"
+-- Version: v1.42.1 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.42.1"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -6970,7 +6970,7 @@ tz:Section({Name = "Idle Status"})
 local isl2 = tz:Label({Text = "Loading..."})
 task.spawn(function()
 	while task.wait(5) do
-		pcall(function()
+		local okis, erris = pcall(function()
 			local isl = ""
 			pcall(function() isl = ic() end)
 			local act = H.last and H.last:sub(1, 90) or "(no activity yet)"
