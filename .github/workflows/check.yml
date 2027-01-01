@@ -13,3 +13,9 @@ jobs:
         with:
           python-version: "3.x"
       - run: python3 tools/check_script.py
+      - name: Luau syntax check
+        run: |
+          curl -sL -o /tmp/luau.zip https://github.com/luau-lang/luau/releases/download/0.635/luau-ubuntu.zip
+          unzip -o -q /tmp/luau.zip -d /tmp/luau-bin
+          /tmp/luau-bin/luau-compile FishingMaster.lua > /dev/null
+          /tmp/luau-bin/luau-compile CheckLog.lua > /dev/null
