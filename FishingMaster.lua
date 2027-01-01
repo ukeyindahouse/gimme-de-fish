@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.45.0 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.45.0"
+-- Version: v1.45.1 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.45.1"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7772,7 +7772,7 @@ ge.__FmQueue = function()
 	end
 	local src = tostring(L.Flags.rj or "")
 	src = (src:gsub("^%s+", ""):gsub("%s+$", ""))
-	if src == "" then src = "FishingMaster.lua" end
+	if src == "" then src = "https://raw.githubusercontent.com/ukeyindahouse/gimme-de-fish/main/FishingMaster.lua" end
 	local isUrl = src:find("^https?://") ~= nil
 	if not isUrl and not (isfile and isfile(src)) then
 		zx(`[Rejoin] Reload Source Missing: {src}`)
@@ -7792,7 +7792,7 @@ task.spawn(function()
 	task.wait(6)
 	local q = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
 	local src = tostring(L.Flags.rj or "")
-	if src == "" then src = "FishingMaster.lua" end
+	if src == "" then src = "https://raw.githubusercontent.com/ukeyindahouse/gimme-de-fish/main/FishingMaster.lua" end
 	local good = type(q) == "function" and (src:find("^https?://") ~= nil or (isfile and isfile(src)))
 	zx(`[Rejoin] Reload Check: queue_on_teleport {type(q) == "function" and "Yes" or "No"} | Source {src} {good and "Ok" or "Missing"}`)
 end)
