@@ -1,6 +1,6 @@
 -- Fishing Master | Userkey The Scripter
--- Version: v1.42.1 (2027-01-01)  <- sửa số version ở dòng dưới
-(getgenv and getgenv() or _G).__FmVersion = "v1.42.1"
+-- Version: v1.42.2 (2027-01-01)  <- sửa số version ở dòng dưới
+(getgenv and getgenv() or _G).__FmVersion = "v1.42.2"
 local U = {} -- (v1.18.0) bảng gom các hàm/giá trị ít dùng để tiết kiệm chỗ local cấp cao nhất
 if not game:IsLoaded() then game.Loaded:Wait() end
 
@@ -7004,7 +7004,7 @@ tz:Section({Name = "Gacha Pity"})
 local pityLb = tz:Label({Text = "Loading..."})
 task.spawn(function()
 	while task.wait(10) do
-		pcall(function()
+		local okpt, errpt = pcall(function()
 			local d = pd() or {}
 			local out = {}
 			for _, g in {{"Aura", d.AuraGacha}, {"Skill", d.SkillGacha}, {"Crate", d.CrateGacha}} do
